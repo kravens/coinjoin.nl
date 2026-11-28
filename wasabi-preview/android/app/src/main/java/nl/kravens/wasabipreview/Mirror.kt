@@ -39,6 +39,9 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
     private val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
     // The demo wallet is on screen: made-up data, no link, nothing written to the Keystore or the real wallet's settings.
     var demo by mutableStateOf(false)
+    // Bumped when the demo starts or ends: a refresh still waiting on the old link checks it after every answer, so a
+    // late answer from the real wallet never lands in the decoy (or the demo's in the real wallet).
+    private var session = 0
         private set
     val screen = demoScreen
     var relocks by mutableStateOf(0) // counts decoy relocks, so the screens close back to home
@@ -159,10 +162,12 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
         // The demo wallet is the whole truth, no link is ever tried. Switching wallet in the demo cleared the data; this
         // puts that wallet's made-up data back instead of leaving it on "Connecting" for ever.
         if (demo) { if (!walletLoaded) wallet?.let { loadDemo(it) }; return }
+        val session = session
         refreshing = true
         try {
             if (server.transport == Transport.ONION) {
                 withContext(Dispatchers.IO) { Tor.start(context.filesDir.resolve("tor").path) } // opens Arti's state on disk
+                if (session != this.session) return
                 // Arti waits for bootstrap before connecting anyway; polling instead keeps the progress visible.
                 val progress = Tor.progress()
                 if (progress in 0..99) { torProgress = progress; return }
@@ -171,13 +176,17 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
             val rpc = rpc
             val started = Instant.now() // a Tor request can hang for minutes, so the grace period counts from when it began
             try {
-                status = Status.from(rpc.obj("getstatus"))
-                wallets = rpc.array("listwallets").map { it.getString("walletName") }
-                try { fees = rpc.obj("getfeerates").let { o -> o.keys().asSequence().associateWith { o.getDouble(it) } } } catch (e: Exception) { if (RpcError.isTransport(e)) throw e }
+                val status = Status.from(rpc.obj("getstatus"))
+                val wallets = rpc.array("listwallets").map { it.getString("walletName") }
+                var fees: Map<String, Double>? = null
+                try { fees = rpc.obj("getfeerates").let { o -> o.keys().asSequence().associateWith { o.getDouble(it) } } } catch (e: Exception) { if (e is CancellationException || RpcError.isTransport(e)) throw e }
+                if (session != this.session) return
+                this.status = status; this.wallets = wallets; fees?.let { this.fees = it }
                 error = null; linkError = null; failingSince = null; updated = Instant.now()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (session != this.session) return
                 if (RpcError.isTransport(e)) linkFailed(e, started) else error = e.message // Wasabi itself said no (wrong RPC password, ...)
                 return
             }
@@ -187,12 +196,12 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
             try {
                 // getwalletinfo fails when no coordinator is configured; balance then falls back to the coin sum.
                 var info: WalletInfo? = null
-                try { info = WalletInfo.from(rpc.obj("getwalletinfo", wallet = wallet)) } catch (e: Exception) { if (RpcError.isTransport(e)) throw e }
+                try { info = WalletInfo.from(rpc.obj("getwalletinfo", wallet = wallet)) } catch (e: Exception) { if (e is CancellationException || RpcError.isTransport(e)) throw e }
                 val coins = rpc.array("listunspentcoins", wallet = wallet).map(Coin::from)
                 val history = rpc.array("gethistory", wallet = wallet).map(HistoryItem::from)
                 var payments: List<CoinjoinPayment>? = null // null when unknown: never read as "no payment waits"
-                try { payments = rpc.array("listpaymentsincoinjoin", wallet = wallet).map(CoinjoinPayment::from) } catch (e: Exception) { if (RpcError.isTransport(e)) throw e }
-                if (this.wallet != wallet) return // switched meanwhile; that wallet's own refresh fills these in
+                try { payments = rpc.array("listpaymentsincoinjoin", wallet = wallet).map(CoinjoinPayment::from) } catch (e: Exception) { if (e is CancellationException || RpcError.isTransport(e)) throw e }
+                if (this.wallet != wallet || session != this.session) return // switched meanwhile; that wallet's own refresh fills these in
                 this.info = info
                 this.coins = coins
                 this.history = history
@@ -208,6 +217,7 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (session != this.session) return
                 if (RpcError.isTransport(e)) { linkFailed(e, started); return } // keep the last coins and history on screen
                 if (this.wallet != wallet) return
                 coins = emptyList(); history = emptyList(); payments = emptyList()
@@ -234,7 +244,7 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
     // target (desktop Play); More private stays armed for whatever arrives next (Wasabi's stopWhenAllMixed false). Neither
     // overrides Wasabi's stop threshold. Skipped when the desktop's own auto-coinjoin is on.
     suspend fun autoCoinjoin() {
-        if (screen != null) return
+        if (screen != null || demo) return
         val wallet = wallet ?: return
         val info = info ?: return
         if (privacyStop == PrivacyStop.CHEAP || !info.canAutoCoinjoin || info.isAutoCoinjoin == true || info.coinjoining) return
@@ -283,8 +293,8 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
     suspend fun loadAllCoins() {
         val wallet = wallet ?: return
         if (allCoins.isNotEmpty() || demo) return
-        val all = runCatching { rpc.array("listcoins", wallet = wallet).map(Coin::from) }.getOrDefault(emptyList())
-        if (this.wallet == wallet) allCoins = all
+        val all = try { rpc.array("listcoins", wallet = wallet).map(Coin::from) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        if (this.wallet == wallet && !demo) allCoins = all
     }
 
     // Discreet mode (sabi's DISCREET): keep the shape, hide the digits.
@@ -332,11 +342,15 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
     // hashes of a counter; nothing here belongs to a real wallet.
     fun loadDemo(name: String = "Daily") {
         demo = true // first: the wallet and privacy choice below must not overwrite the real wallet's
+        session++
         val savings = name == "Savings"
         fun txid(i: Int) = MessageDigest.getInstance("SHA-256").digest("wasabi-preview-demo-$name-$i".toByteArray()).joinToString("") { "%02x".format(it) }
         if (server != DEMO_SERVER) saveServer(DEMO_SERVER, persist = false)
         selectWallet(if (savings) "Savings" else "Daily") // first: switching wallet clears the data below
-        error = null; walletError = null // e.g. the empty login's "Only Tailscale addresses..." from before the demo
+        // Cleared here too: a real wallet that is itself called Daily skips the clearing above, and its queued payments
+        // must not show in the decoy.
+        payments = emptyList(); seenIncoming = null; coinjoinHint = null; passphrase = null; notice = null
+        error = null; walletError = null; linkError = null; torProgress = null // e.g. the empty login's "Only Tailscale addresses..." from before the demo
         status = Status("Running", "921337", 0, "Main", 95000.0, 8)
         wallets = listOf("Daily", "Savings")
         fees = mapOf("2" to 3.1, "6" to 1.6, "144" to 1.0)
@@ -379,12 +393,17 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
     suspend fun loadKeys(): List<WalletKey> {
         if (demo) return DEMO_KEYS
         val wallet = wallet ?: return emptyList()
-        return runCatching { rpc.array("listkeys", wallet = wallet).let { a -> (0 until a.length()).map { WalletKey.from(a.getJSONObject(it)) } } }.getOrDefault(emptyList())
+        val session = session
+        val keys = try {
+            rpc.array("listkeys", wallet = wallet).let { a -> (0 until a.length()).map { WalletKey.from(a.getJSONObject(it)) } }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        return if (session == this.session && this.wallet == wallet) keys else emptyList()
     }
 
     // Back to the computer's wallet; the refresh loop picks up the restored server at once.
     fun leaveDemo() {
         demo = false
+        session++
         wallets = emptyList(); fees = emptyMap(); error = null; notice = null
         wallet = prefs.getString("wallet", null)
         info = null; coins = emptyList(); history = emptyList(); payments = emptyList(); allCoins = emptyList()

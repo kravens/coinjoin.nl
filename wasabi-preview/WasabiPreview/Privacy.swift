@@ -320,6 +320,6 @@ extension Mirror {
     func loadAllCoins() async {
         guard let wallet, allCoins.isEmpty, !demo else { return }
         let all: [Coin] = (try? await rpc.call("listcoins", wallet: wallet)) ?? []
-        if self.wallet == wallet { allCoins = all }
+        if self.wallet == wallet, !demo { allCoins = all }
     }
 }

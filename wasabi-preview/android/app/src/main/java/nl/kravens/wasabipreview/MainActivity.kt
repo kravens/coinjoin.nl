@@ -17,7 +17,12 @@ class MainActivity : ComponentActivity() {
     }
 
     // Decoy: the app switcher shows no preview, so the real wallet never shows there either.
-    private fun hidePreview(hide: Boolean) { if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide) }
+    // Android 13 can leave out just the app switcher's preview; before that only FLAG_SECURE hides it (and screenshots too).
+    private fun hidePreview(hide: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide)
+        else if (hide) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
 
     private fun themeOf(prefs: SharedPreferences) = if (prefs.getString("theme", "wasabi") == "black") AppTheme.BLACK else AppTheme.WASABI
 
@@ -52,7 +57,8 @@ class MainActivity : ComponentActivity() {
     // Decoy: the demo wallet is back before anyone sees the app again.
     override fun onStop() {
         super.onStop()
-        if (getSharedPreferences("app", Context.MODE_PRIVATE).getBoolean("decoy", false)) mirror.relock()
+        // Not when the activity only restarts for a fold or a window resize: that is no one else picking up the phone.
+        if (!isChangingConfigurations && getSharedPreferences("app", Context.MODE_PRIVATE).getBoolean("decoy", false)) mirror.relock()
     }
 
     override fun onDestroy() {

@@ -86,15 +86,17 @@ class WasabiRpc(private val server: Server) {
         // The same RPC credentials can also stop Wasabi, dump keys or run scripts, so this app refuses anything not on this list.
         val allowed = setOf(
             "getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin",
-            "loadwallet", "getnewaddress", "build", "send", "payincoinjoin", "cancelpaymentincoinjoin",
+            "listkeys", "loadwallet", "getnewaddress", "build", "send", "payincoinjoin", "cancelpaymentincoinjoin",
             "startcoinjoin", "startcoinjoinsweep", "stopcoinjoin", "excludefromcoinjoin",
         )
-        private val reads = setOf("getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin")
+        // listkeys: read-only, addresses, labels and key paths (public keys only), for Receive's suggestions and unpaid addresses.
+        private val reads = setOf("getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin", "listkeys")
     }
 
     // params: positional JSONArray or named JSONObject, as the Wasabi method expects (sabi.py uses both). Returns `result`.
     suspend fun call(method: String, params: Any = JSONArray(), wallet: String? = null): Any? = withContext(Dispatchers.IO) {
         if (method !in allowed) throw RpcError("$method is not allowed from this app")
+        if (server == Mirror.DEMO_SERVER) throw RpcError("The demo wallet sends nothing anywhere")
         if (!server.isAllowed) throw RpcError("Only Tailscale addresses (100.64.0.0/10 or *.ts.net) or a Tor onion are allowed: the RPC login can move funds and plain HTTP is only safe inside WireGuard or Tor")
         val body = JSONObject().put("jsonrpc", "2.0").put("id", "1").put("method", method).put("params", params).toString().toByteArray()
         val credentials = Base64.encodeToString("${server.user}:${server.password}".toByteArray(), Base64.NO_WRAP)

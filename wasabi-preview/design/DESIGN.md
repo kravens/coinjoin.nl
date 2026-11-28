@@ -90,7 +90,7 @@ Wasabi's AmountControl, on both platforms:
 | Icon to text | 12 | Row icon column (20 to 22 wide) |
 | Round buttons | 44 | Back, close, menu, and the scan and discreet pill |
 | Primary action | Full width minus 16 each side, 8 above the home indicator; Android 52 high, radius 26 | One per screen |
-| Receive / Send buttons | Two equal glass buttons, 12 apart; Android radius 30, icon 22 | Over the bottom of the home list |
+| Receive / Send buttons | Two equal glass buttons, 12 apart (on the wide home Send is as wide as the balance card); Android radius 30, icon 22 | Over the bottom of the home list |
 | Side menu | 300 wide, radius 28 on the open edge | Both platforms |
 | Column gap (wide home) | 12 | Between transactions and balance, and between Receive and Send, so they line up |
 
@@ -158,5 +158,5 @@ Narrow screens (a foldable's cover display) use the phone layout; transaction ro
 
 - iOS sheets for Receive, Send, Connection and Settings; Android full screens with Close.
 - iOS Liquid Glass is the system's; Android's glass is our own approximation of it.
-- Android hides the app switcher preview while the decoy is on (Android 13+); iOS has no such switch.
+- While the decoy is on, Android leaves the app out of the app switcher's previews (Android 13+; before that FLAG_SECURE, which also blocks screenshots); iOS covers the real wallet with the backdrop as soon as the app leaves the front.
 - Android's home-screen label and iOS's are both "Wasabi Mobile"; the app name is "Wasabi Preview Mobile".

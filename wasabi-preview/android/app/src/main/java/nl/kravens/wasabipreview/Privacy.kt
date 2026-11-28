@@ -279,6 +279,13 @@ private fun Legend(color: Color, text: String, outlined: Boolean) {
     }
 }
 
+// Fingerprint, face or screen lock before the real wallet shows. A phone without a screen lock has nothing to ask (it
+// would otherwise stay in the demo for good), and without a saved login there is nothing to protect.
+private suspend fun ownerConfirmed(context: android.content.Context): Boolean {
+    val locked = context.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure
+    return SecureStore.load(context) == null || !locked || authenticate(context, "Show your own wallet") == null
+}
+
 // How the phone reaches Wasabi on the computer. Kept apart from the preferences: it needs Save, and it is what the first
 // launch asks for.
 @Composable
@@ -290,10 +297,14 @@ fun ConnectionScreen(mirror: Mirror, nav: Nav) {
         TextButton({
             // The demo's own made-up login is never saved over the real one.
             if (mirror.demo && server == mirror.server) { nav.pop(); return@TextButton }
-            if (mirror.demo) mirror.leaveDemo()
-            val saved = server.copy(onion = server.onion.trim().lowercase())
-            mirror.saveServer(saved)
-            nav.pop()
+            scope.launch {
+                // Saving a new login also leaves the demo, so it asks what leaving does: a decoy stays a decoy.
+                if (mirror.demo && !ownerConfirmed(context)) return@launch
+                if (mirror.demo) mirror.leaveDemo()
+                val saved = server.copy(onion = server.onion.trim().lowercase())
+                mirror.saveServer(saved)
+                nav.pop()
+            }
         }) { Text("Save", color = LocalPalette.current.accent) }
     }) { padding ->
         Sections(padding) {
@@ -325,9 +336,7 @@ fun ConnectionScreen(mirror: Mirror, nav: Nav) {
                         if (!mirror.demo) { mirror.loadDemo(); nav.pop(); return@TextButton }
                         // The real wallet behind the demo, so a decoy handed over stays a decoy. No saved login: nothing to protect.
                         scope.launch {
-                            // A phone without a screen lock has nothing to ask; it would otherwise stay in the demo for good.
-                            val locked = context.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure
-                            if (SecureStore.load(context) != null && locked && authenticate(context, "Show your own wallet") != null) return@launch
+                            if (!ownerConfirmed(context)) return@launch
                             mirror.leaveDemo(); nav.pop()
                         }
                     }, Modifier.fillMaxWidth()) {

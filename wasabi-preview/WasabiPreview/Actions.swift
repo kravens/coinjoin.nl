@@ -89,7 +89,12 @@ struct ReceiveView: View {
                 Section {
                     ForEach(waiting, id: \.address) { key in
                         // Show this address again instead of handing out a new one to someone who has not paid yet.
-                        Button { chips = key.labels; label = ""; amount = ""; address = key.address } label: {
+                        Button {
+                            chips = key.labels.reduce(into: []) { kept, label in // Wasabi may keep "Alice, alice"; one chip each
+                                if !kept.contains(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) { kept.append(label) }
+                            }
+                            label = ""; amount = ""; address = key.address
+                        } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(key.labels.joined(separator: ", ")).lineLimit(1)
                                 Text(mirror.mask(key.address)).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)

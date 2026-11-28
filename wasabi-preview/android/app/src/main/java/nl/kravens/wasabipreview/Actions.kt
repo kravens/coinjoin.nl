@@ -172,7 +172,7 @@ fun ReceiveScreen(mirror: Mirror, nav: Nav) {
                         waiting.forEachIndexed { i, key ->
                             if (i > 0) Divider()
                             // Show this address again instead of handing out a new one to someone who has not paid yet.
-                            Column(Modifier.fillMaxWidth().clickable { chips.clear(); chips.addAll(key.labels); label = ""; amount = ""; address = key.address }.padding(vertical = 10.dp)) {
+                            Column(Modifier.fillMaxWidth().clickable { chips.clear(); key.labels.forEach { l -> if (chips.none { it.equals(l, ignoreCase = true) }) chips.add(l) }; label = ""; amount = ""; address = key.address }.padding(vertical = 10.dp)) {
                                 Text(key.labels.joinToString(", "), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(mirror.mask(key.address), Modifier.frosted(mirror.discreet), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                                     color = LocalPalette.current.secondary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)

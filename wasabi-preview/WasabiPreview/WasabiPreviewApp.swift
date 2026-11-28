@@ -92,6 +92,9 @@ final class Mirror {
     private var failingSince: Date?
     // The demo wallet is on screen: made-up data, no link, nothing written to the Keychain or the real wallet's settings.
     private(set) var demo = false
+    // Bumped when the demo starts or ends: a refresh still waiting on the old link checks it after every answer, so a
+    // late answer from the real wallet never lands in the decoy (or the demo's in the real wallet).
+    private var session = 0
 
     enum Link { case connecting, connected, failed }
     var link: Link {
@@ -173,10 +176,12 @@ final class Mirror {
         // The demo wallet is the whole truth, no link is ever tried. Switching wallet in the demo cleared the data;
         // this puts that wallet's made-up data back instead of leaving it on "Connecting" for ever.
         if demo { if !walletLoaded, let wallet { loadDemo(wallet) }; return }
+        let session = session
         refreshing = true
         defer { refreshing = false }
         if server.transport == .onion {
             await Task.detached { Tor.start() }.value // opens Arti's state on disk; keep it off the main thread
+            guard session == self.session else { return }
             // Arti waits for bootstrap before connecting anyway; polling instead keeps the progress visible.
             if let progress = Tor.progress, progress < 100 {
                 torProgress = progress
@@ -187,18 +192,23 @@ final class Mirror {
         let rpc = rpc
         let started = Date.now // a Tor request can hang for minutes, so the grace period counts from when it began
         do {
-            status = try await rpc.call("getstatus")
-            wallets = try await rpc.call("listwallets", as: [WalletName].self).map(\.walletName)
+            let status: Status = try await rpc.call("getstatus")
+            let wallets = try await rpc.call("listwallets", as: [WalletName].self).map(\.walletName)
+            var fees: FeeRates?
             do { fees = try await rpc.call("getfeerates") } catch where !RPCError.isTransport(error) {}
+            guard session == self.session else { return }
+            self.status = status
+            self.wallets = wallets
+            if let fees { self.fees = fees }
             error = nil
             linkError = nil
             failingSince = nil
             updated = .now
         } catch where RPCError.isTransport(error) {
-            linkFailed(error, started: started)
+            if session == self.session { linkFailed(error, started: started) }
             return
         } catch {
-            self.error = error.localizedDescription // Wasabi itself said no (wrong RPC password, ...)
+            if session == self.session { self.error = error.localizedDescription } // Wasabi itself said no (wrong RPC password, ...)
             return
         }
 
@@ -212,7 +222,7 @@ final class Mirror {
             let history: [HistoryItem] = try await rpc.call("gethistory", wallet: wallet)
             var payments: [CoinjoinPayment]? // nil when unknown: never read as "no payment waits"
             do { payments = try await rpc.call("listpaymentsincoinjoin", wallet: wallet) } catch where !RPCError.isTransport(error) {}
-            guard self.wallet == wallet else { return } // switched meanwhile; that wallet's own refresh fills these in
+            guard self.wallet == wallet, session == self.session else { return } // switched meanwhile; that wallet's own refresh fills these in
             self.info = info
             self.coins = coins
             self.history = history
@@ -226,9 +236,9 @@ final class Mirror {
             if fresh { await autoCoinjoin() }
             if let payments, stopAfterPayments, !payments.contains(where: \.waiting) { await stopPaymentCoinjoin(wallet) }
         } catch where RPCError.isTransport(error) {
-            linkFailed(error, started: started) // keep the last coins and history on screen
+            if session == self.session { linkFailed(error, started: started) } // keep the last coins and history on screen
         } catch {
-            guard self.wallet == wallet else { return }
+            guard self.wallet == wallet, session == self.session else { return }
             coins = []
             history = []
             payments = []
@@ -266,7 +276,7 @@ final class Mirror {
         // Simulator and screenshot runs talk to the live wallet read-only; nothing may start from them.
         if Screen.current != nil || ProcessInfo.processInfo.environment["WASABI_RPC_PASSWORD"] != nil { return }
         #endif
-        guard privacyStop != .cheap, let wallet, let info, info.canAutoCoinjoin, info.isAutoCoinjoin != true, !info.coinjoining else { return }
+        guard !demo, privacyStop != .cheap, let wallet, let info, info.canAutoCoinjoin, info.isAutoCoinjoin != true, !info.coinjoining else { return }
         do {
             try await rpc.call("startcoinjoin", params: ["", privacyStop == .balanced, false] as [any Sendable], wallet: wallet)
             coinjoinHint = nil
@@ -371,19 +381,23 @@ enum Screen: String {
 // so whoever holds the phone sees made-up coins. UI tests and screenshots use it too (`WASABI_DEMO=1`).
 extension Mirror {
     nonisolated static let demoAddress = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4" // BIP173 test vector
-    static let demoServer = Server(host: "100.64.0.1", user: "demo", password: "demo")
+    nonisolated static let demoServer = Server(host: "100.64.0.1", user: "demo", password: "demo")
 
     // Made-up but believable data in Wasabi's own response shapes. Addresses are BIP173's public test vector, txids are
     // hashes of a counter; nothing here belongs to a real wallet.
     // Daily is a spending wallet halfway through its coinjoins; Savings holds a few large coins, all private already.
     func loadDemo(_ name: String = "Daily") {
         demo = true // first: the wallet and privacy choice below must not overwrite the real wallet's
+        session += 1
         let savings = name == "Savings"
         func decode<T: Decodable>(_ json: String) -> T { try! JSONDecoder().decode(T.self, from: Data(json.utf8)) }
         func txid(_ i: Int) -> String { SHA256.hash(data: Data("wasabi-preview-demo-\(name)-\(i)".utf8)).map { String(format: "%02x", $0) }.joined() }
         if server != Self.demoServer { server = Self.demoServer }
         wallet = savings ? "Savings" : "Daily" // first: switching wallet clears the data below
-        error = nil; walletError = nil // e.g. an unreachable login's error from before the demo
+        // Cleared here too: a real wallet that is itself called Daily skips the clearing above, and its queued payments
+        // must not show in the decoy.
+        payments = []; seenIncoming = nil; coinjoinHint = nil; passphrase = nil; notice = nil
+        error = nil; walletError = nil; linkError = nil; torProgress = nil // e.g. an unreachable login's error from before the demo
         status = decode(#"{"torStatus":"Running","bestBlockchainHeight":"921337","filtersLeft":0,"network":"Main","exchangeRate":95000,"peers":[{"isConnected":true},{"isConnected":true},{"isConnected":true},{"isConnected":true},{"isConnected":true},{"isConnected":true},{"isConnected":true},{"isConnected":true}]}"#)
         wallets = ["Daily", "Savings"]
         fees = ["2": 3.1, "6": 1.6, "144": 1.0]
@@ -421,7 +435,9 @@ extension Mirror {
     func loadKeys() async -> [WalletKey] {
         if demo { return Self.demoKeys }
         guard let wallet else { return [] }
-        return (try? await rpc.call("listkeys", wallet: wallet)) ?? []
+        let session = session
+        let keys: [WalletKey] = (try? await rpc.call("listkeys", wallet: wallet)) ?? []
+        return session == self.session && self.wallet == wallet ? keys : []
     }
 
     // Made-up labels like the demo history's, and two addresses awaiting payment (BIP350 and BIP173 test vectors, which
@@ -437,6 +453,7 @@ extension Mirror {
     // Back to the computer's wallet; the refresh loop picks up the restored server at once.
     func leaveDemo() {
         demo = false
+        session += 1
         wallets = []; fees = [:]; error = nil; notice = nil
         wallet = UserDefaults.standard.string(forKey: "wallet")
         server = Keychain.load() ?? Server()
@@ -536,6 +553,9 @@ struct ContentView: View {
         }
         .wasabiAlerts(mirror, active: flow == nil && sheet == nil)
         .overlay { if mirror.busy, flow == nil { ProgressView().padding().glassEffect() } }
+        // Decoy: the app switcher's snapshot may be taken before the demo below is drawn, so the real wallet is covered
+        // as soon as the app stops being in front.
+        .overlay { if scenePhase != .active, decoy, !mirror.demo { Backdrop() } }
         // Decoy: leaving the app puts the demo wallet back, with nothing of the real one left open behind it.
         .onChange(of: scenePhase) {
             guard scenePhase == .background, decoy, !mirror.demo else { return }
@@ -1275,11 +1295,15 @@ struct ConnectionView: View {
                 Button("Save") {
                     // The demo's own made-up login is never saved over the real one.
                     if mirror.demo, server == mirror.server { dismiss(); return }
-                    server.onion = server.onion.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                    Keychain.save(server)
-                    if mirror.demo { mirror.leaveDemo() }
-                    mirror.server = server
-                    dismiss()
+                    Task {
+                        // Saving a new login also leaves the demo, so it asks what leaving does: a decoy stays a decoy.
+                        if mirror.demo, !(await ownerConfirmed()) { return }
+                        server.onion = server.onion.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        Keychain.save(server)
+                        if mirror.demo { mirror.leaveDemo() }
+                        mirror.server = server
+                        dismiss()
+                    }
                 }
             }
             .onAppear { server = mirror.server }
@@ -1288,13 +1312,16 @@ struct ConnectionView: View {
 
     // The real wallet behind the demo, so a decoy handed over stays a decoy. No saved login: nothing to protect.
     private func leaveDemo() async {
-        // A phone without a passcode has nothing to ask; it would otherwise stay in the demo for good.
-        let context = LAContext()
-        if Keychain.load() != nil, context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) {
-            guard (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Show your own wallet")) == true else { return }
-        }
+        guard await ownerConfirmed() else { return }
         mirror.leaveDemo()
         dismiss()
+    }
+
+    // Face ID or the passcode. A phone without a passcode has nothing to ask (it would otherwise stay in the demo for good).
+    private func ownerConfirmed() async -> Bool {
+        let context = LAContext()
+        guard Keychain.load() != nil, context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true }
+        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Show your own wallet")) == true
     }
 }
 

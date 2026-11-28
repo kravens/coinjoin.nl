@@ -72,11 +72,12 @@ struct WasabiRPC {
     // listcoins: read-only, every coin incl. spent ones with spentBy (public keys and addresses only, like listunspentcoins).
     static let allowed: Set<String> = [
         "getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin",
-        "loadwallet", "getnewaddress", "build", "send", "payincoinjoin", "cancelpaymentincoinjoin",
+        "listkeys", "loadwallet", "getnewaddress", "build", "send", "payincoinjoin", "cancelpaymentincoinjoin",
         "startcoinjoin", "startcoinjoinsweep", "stopcoinjoin", "excludefromcoinjoin",
     ]
 
-    private static let reads: Set<String> = ["getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin"]
+    // listkeys: read-only, addresses, labels and key paths (public keys only), for Receive's suggestions and unpaid addresses.
+    private static let reads: Set<String> = ["getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin", "listkeys"]
 
     // params: positional array or named dictionary, as the Wasabi method expects (sabi.py uses both).
     func call<T: Decodable & Sendable>(_ method: String, params: any Sendable = [String](), wallet: String? = nil, as _: T.Type = T.self) async throws -> T {
@@ -92,6 +93,7 @@ struct WasabiRPC {
 
     private func post<E: Envelopeish>(_ method: String, params: any Sendable, wallet: String?, as _: E.Type) async throws -> E {
         guard Self.allowed.contains(method) else { throw RPCError("\(method) is not allowed from this app") }
+        guard server != Mirror.demoServer else { throw RPCError("The demo wallet sends nothing anywhere") }
         guard server.isAllowed else { throw RPCError("Only Tailscale addresses (100.64.0.0/10 or *.ts.net) or a Tor onion are allowed: the RPC login can move funds and plain HTTP is only safe inside WireGuard or Tor") }
         let body = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": "1", "method": method, "params": params])
         let credentials = Data("\(server.user):\(server.password)".utf8).base64EncodedString()
