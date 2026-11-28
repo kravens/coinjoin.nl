@@ -730,6 +730,12 @@ enum WideHome {
     static let margin: CGFloat = 16 // screen edge to card
     static let gap: CGFloat = 12 // between the two cards, and between Receive and Send
     static let sideCard: CGFloat = 378 // the balance and privacy card
+
+    // The balance card's width at this screen width, or nil for the phone layout. Where 378 would squeeze the
+    // transactions (iPhone Duo unfolded and held upright, 669 wide), the two columns share the width equally.
+    static func side(for width: CGFloat) -> CGFloat? {
+        width < minWidth ? nil : min(sideCard, (width - 2 * margin - gap) / 2)
+    }
 }
 
 private extension View {
@@ -773,7 +779,7 @@ struct HomeView: View {
     let mirror: Mirror
     let open: (ContentView.Route) -> Void
     @State private var showCoins = false
-    @State private var wide = false
+    @State private var side: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(mirror: Mirror, open: @escaping (ContentView.Route) -> Void) {
@@ -791,14 +797,14 @@ struct HomeView: View {
         // the Receive and Send bar uses, so the buttons line up with the two cards (a List's own margin would grow into
         // the landscape notch and the Duo's side rail, the bar's would not).
         Group {
-            if wide {
+            if let side {
                 // 1 pt of List margin, not 0: at 0 the inset-grouped cards lose their rounded corners.
                 HStack(alignment: .top, spacing: WideHome.gap - 2) {
                     list { if mirror.ready { transactions } }
                         .contentMargins(.horizontal, 1, for: .scrollContent)
                     list { summary }
                         .contentMargins(.horizontal, 1, for: .scrollContent)
-                        .frame(width: WideHome.sideCard + 2)
+                        .frame(width: side + 2)
                 }
                 .padding(.horizontal, WideHome.margin - 1)
                 .edgeFrost()
@@ -809,7 +815,7 @@ struct HomeView: View {
                 }
             }
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width >= WideHome.minWidth } action: { wide = $0 }
+        .onGeometryChange(for: CGFloat?.self) { WideHome.side(for: $0.size.width) } action: { side = $0 }
         .background { Backdrop() }
     }
 
@@ -1036,7 +1042,8 @@ struct HistoryRow: View {
             }
             .foregroundStyle(.secondary)
             // Side by side where it fits; on a narrow screen (iPhone Duo's outer display) the amount moves under the
-            // title instead of cutting "Groceries" down to "Groce...".
+            // title instead of cutting "Groceries" down to "Groce...", and in a narrow column (the Duo unfolded and
+            // upright) under the date.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading) { title; date }
@@ -1047,6 +1054,7 @@ struct HistoryRow: View {
                     title
                     HStack(spacing: 8) { date; Spacer(minLength: 8); amount.layoutPriority(1) }
                 }
+                VStack(alignment: .leading, spacing: 2) { title; date; amount } // narrower still: each on its own line
             }
         }
     }
@@ -1090,18 +1098,18 @@ struct ActionBar: View {
     let mirror: Mirror
     let open: (ContentView.Flow) -> Void
     @Environment(\.appTheme) private var theme
-    @State private var wide = false
+    @State private var side: CGFloat?
 
     var body: some View {
         GlassEffectContainer(spacing: WideHome.gap) {
             HStack(spacing: WideHome.gap) {
                 action("Receive", .receive) { open(.receive) }
                 action("Send", .send) { open(.send(nil)) }
-                    .frame(width: wide ? WideHome.sideCard : nil) // under the balance card, as Receive is under the transactions
+                    .frame(width: side) // under the balance card, as Receive is under the transactions
             }
         }
         .padding(.horizontal, WideHome.margin)
-        .onGeometryChange(for: Bool.self) { $0.size.width >= WideHome.minWidth } action: { wide = $0 }
+        .onGeometryChange(for: CGFloat?.self) { WideHome.side(for: $0.size.width) } action: { side = $0 }
         .padding(.top, 4)
         .padding(.bottom, 2)
         .background {

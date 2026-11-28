@@ -123,7 +123,7 @@ Units are points on iOS and dp on Android.
 | Tile / card | Caption centred on top; hero tiles (balance, privacy) centre their content, row tiles go edge to edge |
 | Privacy tile | Shield greens up with the percentage (secondary to `privacyStrong`), state line in `accent` while coinjoin runs, privacy bar, private amount |
 | Privacy bar | Private, semi-private, rest in the three privacy colours |
-| Transaction row | Direction icon, title and date, signed amount, pending clock, chevron. When title and amount do not fit side by side the amount moves under the title, next to the date |
+| Transaction row | Direction icon, title and date, signed amount, pending clock, chevron. When title and amount do not fit side by side the amount moves under the title, next to the date; narrower still, under the date |
 | Privacy rounds | Consecutive coinjoins collapse into one "Privacy rounds" row with stacked shields |
 | Label input (Receive) | Chosen labels are filled `accent` chips with a cross (tap to remove); earlier labels are tinted chips under the field, ranked like desktop Wasabi (receive labels, newest first), filtered as you type. A comma or Return turns typed text into a chip |
 | Waiting for payment | Under the Receive form: addresses handed out and not paid yet (label, middle-truncated address); tap to show that request again |
@@ -139,7 +139,7 @@ Units are points on iOS and dp on Android.
 | Width | Home | Detail screens |
 |---|---|---|
 | Phone (under 640) | One list: balance and privacy card, then transactions | Full width with 16 margins |
-| Wide, 640 and up (iPhone Duo unfolded, foldables, tablets, phone on its side) | Two columns: transactions on the left, balance, coins and privacy on the right (card 378 iOS, 394 Android), each scrolling on its own. Receive sits exactly under the transactions card and Send under the balance card: same outer margin (16 inside the safe area), same 12 gap | Rows at most 600 wide, centred; the backdrop stays edge to edge |
+| Wide, 640 and up (iPhone Duo unfolded, foldables, tablets, phone on its side) | Two columns: transactions on the left, balance, coins and privacy on the right (card 378 iOS, 394 Android, or half the width where that would squeeze the transactions, such as iPhone Duo unfolded and upright), each scrolling on its own. Receive sits exactly under the transactions card and Send under the balance card: same outer margin (16 inside the safe area), same 12 gap | Rows at most 600 wide, centred; the backdrop stays edge to edge |
 
 Narrow screens (a foldable's cover display) use the phone layout; transaction rows reflow as described above.
 

@@ -381,7 +381,8 @@ private fun Home(mirror: Mirror, nav: Nav, onMenu: () -> Unit, onReceive: () -> 
     val side = rememberGlassSource()
     // A foldable opened (or a phone on its side): transactions on the left, balance and privacy on the right, each
     // scrolling on its own, as on the iPhone Duo. Below 640 dp the single stacked list stays.
-    val wide = LocalConfiguration.current.screenWidthDp >= 640
+    val sideCard = wideSideCard(LocalConfiguration.current.screenWidthDp)
+    val wide = sideCard != null
     Scaffold(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
@@ -412,7 +413,7 @@ private fun Home(mirror: Mirror, nav: Nav, onMenu: () -> Unit, onReceive: () -> 
         // Receive and Send float over the list, so their glass shows it blurred as well as the backdrop.
         bottomBar = {
             val sources = LocalGlassSources.current + list + if (wide) listOf(side) else emptyList()
-            CompositionLocalProvider(LocalGlassSources provides sources) { ActionBar(mirror.ready, if (wide) WIDE_SIDE_CARD else null, onReceive, onSend) }
+            CompositionLocalProvider(LocalGlassSources provides sources) { ActionBar(mirror.ready, sideCard, onReceive, onSend) }
         },
     ) { padding ->
         val summary: LazyListScope.() -> Unit = {
@@ -446,9 +447,9 @@ private fun Home(mirror: Mirror, nav: Nav, onMenu: () -> Unit, onReceive: () -> 
             verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
         )
         PullToRefreshBox(refreshing, { scope.launch { refreshing = true; mirror.refresh(); refreshing = false } }, Modifier.padding(top = padding.calculateTopPadding())) {
-            if (wide) Row(Modifier.fillMaxSize()) {
+            if (sideCard != null) Row(Modifier.fillMaxSize()) {
                 column(list, Modifier.weight(1f), 16.dp, 6.dp, transactions)
-                column(side, Modifier.width(WIDE_SIDE_CARD + 22.dp), 6.dp, 16.dp, summary)
+                column(side, Modifier.width(sideCard + 22.dp), 6.dp, 16.dp, summary)
             } else column(list, Modifier.fillMaxWidth(), 16.dp, 16.dp) { summary(); transactions() }
         }
     }
@@ -606,19 +607,21 @@ fun HistoryRow(mirror: Mirror, items: List<HistoryItem>, onClick: () -> Unit) {
         Amount(sats, mirror, Modifier.frosted(mirror.discreet), signed = true)
         if (pending) Icon(WasabiIcon.clock, 15.dp, p.secondary, Modifier.padding(start = 6.dp).semantics { contentDescription = "Pending" })
     }
+    val dateText = if (items.size > 1) "${items.size} rounds, ${dayMonth.format(item.datetime)}" else dateTime.format(item.datetime)
     val date = @Composable {
-        Text(if (items.size > 1) "${items.size} rounds, ${dayMonth.format(item.datetime)}" else dateTime.format(item.datetime),
-            style = MaterialTheme.typography.bodySmall, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(dateText, style = MaterialTheme.typography.bodySmall, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     val measurer = rememberTextMeasurer()
     val body = MaterialTheme.typography.bodyLarge
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Side by side where title and amount both fit; on a narrow screen (a foldable's cover display) the amount moves
-        // under the title instead of cutting "Groceries" down to "Groce...". 22 + 12 + 8 + 8 + 11 dp of icon, gaps, chevron.
-        val need = with(LocalDensity.current) {
-            (measurer.measure(title, body).size.width + measurer.measure((if (sats < 0) "-" else "+") + mirror.btc(Math.abs(sats)), body.copy(fontWeight = FontWeight.Bold)).size.width).toDp()
-        } + 61.dp + if (pending) 21.dp else 0.dp
-        val fits = need <= maxWidth
+        // under the title instead of cutting "Groceries" down to "Groce...", and in a narrow column (a foldable unfolded
+        // and upright) under the date. 22 + 12 + 8 + 8 + 11 dp of icon, gaps, chevron.
+        val density = LocalDensity.current
+        fun width(text: String, style: androidx.compose.ui.text.TextStyle) = with(density) { measurer.measure(text, style).size.width.toDp() }
+        val amountWidth = width((if (sats < 0) "-" else "+") + mirror.btc(Math.abs(sats)), body.copy(fontWeight = FontWeight.Bold)) + if (pending) 21.dp else 0.dp
+        val fits = width(title, body) + amountWidth + 61.dp <= maxWidth
+        val besideDate = width(dateText, MaterialTheme.typography.bodySmall) + amountWidth + 61.dp <= maxWidth
         androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(22.dp)) {
                 if (items.size > 1) ShieldStack(16.dp, p.secondary)
@@ -629,13 +632,17 @@ fun HistoryRow(mirror: Mirror, items: List<HistoryItem>, onClick: () -> Unit) {
                 Column(Modifier.weight(1f)) { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis); date() }
                 Spacer(Modifier.width(8.dp))
                 amount()
-            } else Column(Modifier.weight(1f)) {
+            } else if (besideDate) Column(Modifier.weight(1f)) {
                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { date() }
                     Spacer(Modifier.width(8.dp))
                     amount()
                 }
+            } else Column(Modifier.weight(1f)) {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                date()
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) { amount() }
             }
             Spacer(Modifier.width(8.dp)); Glyph(Glyph.FORWARD, 11.dp, p.tertiary)
         }
@@ -663,7 +670,9 @@ fun ShieldStack(size: androidx.compose.ui.unit.Dp, color: Color) {
 
 // The balance card's width on the wide home (design/DESIGN.md, Layout); Send takes the same width so the two buttons sit
 // exactly under the transactions card and the balance card.
-private val WIDE_SIDE_CARD = 394.dp
+// Where 394 would squeeze the transactions (a foldable held upright, about 670 dp wide), the two columns share the width
+// equally. Null below 640 dp: the phone layout.
+private fun wideSideCard(widthDp: Int): Dp? = if (widthDp < 640) null else minOf(394, (widthDp - 16 - 12 - 16) / 2).dp
 
 // Receive | Send, pinned under the home: the two things a wallet is for.
 @Composable
