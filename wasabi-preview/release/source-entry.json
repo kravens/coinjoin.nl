@@ -17,6 +17,15 @@
   ],
   "versions": [
     {
+      "version": "1.3",
+      "buildVersion": "4",
+      "date": "2026-11-28",
+      "localizedDescription": "Receive suggests your earlier labels as you type, lists addresses still waiting for payment, and shows \"Payment received\" on a request as soon as it is paid. The decoy is harder to get around and never shows real wallet data. iPhone Duo held upright and landscape look cleaner.",
+      "downloadURL": "https://github.com/kravens/coinjoin.nl/releases/download/wasabi-preview-mobile-1.3/WasabiPreviewMobile-1.3.ipa",
+      "size": 4865762,
+      "minOSVersion": "26.0"
+    },
+    {
       "version": "1.2",
       "buildVersion": "3",
       "date": "2026-11-25",
