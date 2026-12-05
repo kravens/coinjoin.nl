@@ -17,6 +17,15 @@
   ],
   "versions": [
     {
+      "version": "1.4",
+      "buildVersion": "5",
+      "date": "2026-12-05",
+      "localizedDescription": "Address proof: a transaction's details list the addresses it spent from, and each opens a card with the address, the coins it held and the transaction that spent them, to save, share or copy as a picture for an exchange that asks you to prove a withdrawal address is yours.",
+      "downloadURL": "https://github.com/kravens/coinjoin.nl/releases/download/wasabi-preview-mobile-1.4/WasabiPreviewMobile-1.4.ipa",
+      "size": 4912328,
+      "minOSVersion": "26.0"
+    },
+    {
       "version": "1.3",
       "buildVersion": "4",
       "date": "2026-11-28",
