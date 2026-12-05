@@ -316,9 +316,11 @@ struct AnonymitySetGrid: View {
 }
 
 extension Mirror {
-    // listcoins: every coin the wallet ever had, with what spent it. Read-only; only the coin screen needs it.
-    func loadAllCoins() async {
-        guard let wallet, allCoins.isEmpty, !demo else { return }
+    // listcoins: every coin the wallet ever had, with what spent it. Read-only; the coin screen and a transaction's
+    // "Spent from" need it. Fetched again when a transaction it should know the inputs of is newer than the cache.
+    func loadAllCoins(spentBy tx: String? = nil) async {
+        let stale = allCoins.isEmpty || tx.map { tx in !allCoins.contains { $0.spentBy == tx } } == true
+        guard let wallet, stale, !demo else { return }
         let all: [Coin] = (try? await rpc.call("listcoins", wallet: wallet)) ?? []
         if self.wallet == wallet, !demo { allCoins = all }
     }

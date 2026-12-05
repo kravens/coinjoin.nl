@@ -289,10 +289,12 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
         return false
     }
 
-    // listcoins: every coin the wallet ever had, with what spent it. Read-only; only the coin screen needs it.
-    suspend fun loadAllCoins() {
+    // listcoins: every coin the wallet ever had, with what spent it. Read-only; the coin screen and a transaction's
+    // "Spent from" need it. Fetched again when a transaction it should know the inputs of is newer than the cache.
+    suspend fun loadAllCoins(spentBy: String? = null) {
         val wallet = wallet ?: return
-        if (allCoins.isNotEmpty() || demo) return
+        val stale = allCoins.isEmpty() || (spentBy != null && allCoins.none { it.spentBy == spentBy })
+        if (!stale || demo) return
         val all = try { rpc.array("listcoins", wallet = wallet).map(Coin::from) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
         if (this.wallet == wallet && !demo) allCoins = all
     }
@@ -377,7 +379,11 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
             val height = if (i == 0 && !savings) "Mempool" else (921_337 - 9 * i).toString()
             HistoryItem(Instant.ofEpochSecond(1_792_000_000L - i * if (savings) 604_800L else 61_200L), height, sats, label, txid(100 + i), round)
         }
-        allCoins = coins
+        // What each payment spent: one earlier coin per send, a standard denomination with room for change and fee.
+        val spent = historySpecs.withIndex().filter { (_, spec) -> spec.first < 0 && !spec.third }.map { (i, spec) ->
+            Coin(txid(200 + i), 0, java.lang.Long.highestOneBit(-spec.first + 1_000) * 2, 1.0, true, 100 + 9 * i, null, DEMO_ADDRESS, false, txid(100 + i))
+        }
+        allCoins = coins + spent
         updated = Instant.now()
         walletLoaded = true
     }

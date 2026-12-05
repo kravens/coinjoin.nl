@@ -128,6 +128,7 @@ Units are points on iOS and dp on Android.
 | Label input (Receive) | Chosen labels are filled `accent` chips with a cross (tap to remove); earlier labels are tinted chips under the field, ranked like desktop Wasabi (receive labels, newest first), filtered as you type. A comma or Return turns typed text into a chip |
 | Waiting for payment | Under the Receive form: addresses handed out and not paid yet (label, middle-truncated address); tap to show that request again |
 | Payment received | On a payment request, a card with a check in `accent`, the amount, and "Pending" or "Confirmed", as soon as a coin lands on the address |
+| Spent from / address proof | On a send or coinjoin, under the txid: one row per own address the transaction spent (middle-truncated address, amount, `accent` shield and "Proof"). It opens a white, document-like card (logo, wallet name, the address in groups of four, the coins it held with outpoint and amount, the spending txid, date and block, when it was shown), always unmasked, with Save/Share and Copy. For exchanges that ask to prove a deposit address is yours |
 | Segmented control | iOS segmented style; Android `Segmented` pill track |
 | Secondary button | Tinted: `accent` at 16% fill, `accent` text, capsule |
 | Link status | Tailscale mark in `accent`, Tor mark in `tor`, grey when the link timed out; pulses while connecting |
@@ -159,4 +160,5 @@ Narrow screens (a foldable's cover display) use the phone layout; transaction ro
 - iOS sheets for Receive, Send, Connection and Settings; Android full screens with Close.
 - iOS Liquid Glass is the system's; Android's glass is our own approximation of it.
 - While the decoy is on, Android leaves the app out of the app switcher's previews (Android 13+; before that FLAG_SECURE, which also blocks screenshots); iOS covers the real wallet with the backdrop as soon as the app leaves the front.
+- Address proof: iOS shares the card picture (the share sheet saves to Photos) and copies it; Android saves it to Pictures/Wasabi and shares that file.
 - Android's home-screen label and iOS's are both "Wasabi Mobile"; the app name is "Wasabi Preview Mobile".

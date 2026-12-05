@@ -113,6 +113,7 @@ sealed interface Route {
     data class Transaction(val tx: HistoryItem) : Route
     data class Rounds(val rounds: List<HistoryItem>) : Route
     data class CoinDetail(val coin: Coin) : Route
+    data class Proof(val tx: HistoryItem, val address: String) : Route
     data object Receive : Route
     data class Send(val step: SendStep) : Route
     data object Connection : Route
@@ -184,6 +185,7 @@ fun App(mirror: Mirror, theme: AppTheme, link: Bitcoin.Payment?) {
                     is Route.Transaction -> TransactionScreen(mirror, nav, route.tx)
                     is Route.Rounds -> RoundsScreen(mirror, nav, route.rounds)
                     is Route.CoinDetail -> CoinScreen(mirror, nav, route.coin)
+                    is Route.Proof -> ProofScreen(mirror, nav, route.tx, route.address)
                     Route.Receive -> ReceiveScreen(mirror, nav)
                     is Route.Send -> send?.let { SendScreen(mirror, nav, it, route.step) }
                     Route.Connection -> ConnectionScreen(mirror, nav)
@@ -203,6 +205,7 @@ private fun startRoutes(mirror: Mirror, link: Bitcoin.Payment?): List<Route> {
     return home + when (mirror.screen) {
         "privacy" -> listOf(Route.Privacy)
         "transaction" -> mirror.history.maxByOrNull { it.datetime }?.let { listOf(Route.Transaction(it)) } ?: emptyList()
+        "proof" -> mirror.history.firstOrNull { mirror.spentFrom(it.tx).isNotEmpty() }?.let { listOf(Route.Transaction(it), Route.Proof(it, mirror.spentFrom(it.tx)[0].first)) } ?: emptyList()
         "rounds" -> HistoryItem.chains(mirror.history).firstOrNull { it.size > 1 }?.let { listOf(Route.Rounds(it)) } ?: emptyList()
         "coin" -> mirror.coins.maxByOrNull { it.anonymityScore }?.let { listOf(Route.CoinDetail(it)) } ?: emptyList()
         "settings" -> listOf(Route.Settings)
@@ -720,6 +723,7 @@ fun HeroTile(content: @Composable () -> Unit) {
 @Composable
 private fun TransactionScreen(mirror: Mirror, nav: Nav, item: HistoryItem) {
     val p = LocalPalette.current
+    LaunchedEffect(item.tx) { if (item.amount < 0 || item.islikelycoinjoin) mirror.loadAllCoins(spentBy = item.tx) }
     Screen(item.title, onBack = { nav.pop() }) { padding ->
         Sections(padding) {
             item {
@@ -744,6 +748,7 @@ private fun TransactionScreen(mirror: Mirror, nav: Nav, item: HistoryItem) {
                     Spacer(Modifier.height(8.dp))
                 }
             }
+            if (mirror.spentFrom(item.tx).isNotEmpty()) item { SpentFromSection(mirror, nav, item) }
         }
     }
 }

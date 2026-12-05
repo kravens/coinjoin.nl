@@ -29,5 +29,7 @@
 	<string>Scans bitcoin QR codes to fill in the address and amount.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Confirms sending bitcoin.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Saves an address proof picture to send to an exchange.</string>
 </dict>
 </plist>

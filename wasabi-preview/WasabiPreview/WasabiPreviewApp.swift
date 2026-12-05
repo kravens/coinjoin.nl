@@ -335,7 +335,10 @@ final class Mirror {
     // A whole address to read and compare, in groups of four (bitcoin.design). The spaces are also where it may wrap:
     // without them a narrow screen (iPhone Duo's outer display) hyphenated it, and a "-" is not part of an address.
     func spaced(_ address: String) -> String {
-        guard !discreet else { return mask(address) }
+        discreet ? mask(address) : Self.groups(address)
+    }
+
+    nonisolated static func groups(_ address: String) -> String {
         let c = Array(address)
         return stride(from: 0, to: c.count, by: 4).map { String(c[$0..<min($0 + 4, c.count)]) }.joined(separator: " ")
     }
@@ -345,7 +348,7 @@ final class Mirror {
 // Screenshot runs: `SIMCTL_CHILD_WASABI_SCREEN=sendReview simctl launch ...` opens that screen, with demo data where a step would
 // otherwise need a write to the RPC (new address, build). Nothing here ever reaches Wasabi.
 enum Screen: String {
-    case home, coins, coin, transaction, rounds, privacy, menu, settings, connection
+    case home, coins, coin, transaction, proof, rounds, privacy, menu, settings, connection
     case receive, receiveLow, receiveHigh, receiveAddress, receivePaid
     case send, sendLow, sendHigh, sendAmount, sendAmountHigh, sendFee, sendReview, sendSuccess
 
@@ -358,7 +361,7 @@ enum Screen: String {
         switch self {
         case .receive, .receiveLow, .receiveHigh, .receiveAddress, .receivePaid: .receive
         case .send, .sendLow, .sendHigh, .sendAmount, .sendAmountHigh, .sendFee, .sendReview, .sendSuccess: .send(nil)
-        case .home, .coins, .coin, .transaction, .rounds, .privacy, .menu, .settings, .connection: nil
+        case .home, .coins, .coin, .transaction, .proof, .rounds, .privacy, .menu, .settings, .connection: nil
         }
     }
 
@@ -426,7 +429,12 @@ extension Mirror {
         history = decode("[" + historySpecs.enumerated().map { i, spec in
             #"{"datetime":\#(1_792_000_000 - i * (savings ? 604_800 : 61_200)),"height":"\#(i == 0 && !savings ? "Mempool" : String(921_337 - 9 * i))","amount":\#(spec.0),"label":"\#(spec.1)","tx":"\#(txid(100 + i))","islikelycoinjoin":\#(spec.2)}"#
         }.joined(separator: ",") + "]")
-        allCoins = coins
+        // What each payment spent: one earlier coin per send, a standard denomination with room for change and fee.
+        let spent = historySpecs.enumerated().filter { $1.0 < 0 && !$1.2 }.map { i, spec in
+            Coin(txid: txid(200 + i), index: 0, amount: 1 << (64 - (-spec.0 + 1_000).leadingZeroBitCount), anonymityScore: 1, confirmed: true,
+                 confirmations: 100 + 9 * i, label: nil, address: Self.demoAddress, excludedFromCoinjoin: false, spentBy: txid(100 + i))
+        }
+        allCoins = coins + spent
         updated = .now
         walletLoaded = true
     }
@@ -525,6 +533,7 @@ struct ContentView: View {
                 .navigationDestination(for: HistoryItem.self) { TransactionView(mirror: mirror, item: $0) }
                 .navigationDestination(for: [HistoryItem].self) { PrivacyRoundsView(mirror: mirror, rounds: $0) }
                 .navigationDestination(for: Coin.self) { CoinView(mirror: mirror, coin: $0) }
+                .navigationDestination(for: AddressProof.self) { AddressProofView(mirror: mirror, proof: $0) }
                 .navigationDestination(for: Route.self) { _ in PrivacyView(mirror: mirror) }
         }
         .tint(Wasabi.accent)
@@ -583,6 +592,10 @@ struct ContentView: View {
         .onChange(of: mirror.history.count, initial: true) {
             if Screen.current == .rounds, path.isEmpty, let chain = HistoryItem.chains(mirror.history).first(where: { $0.count > 1 }) { path.append(chain) }
             if Screen.current == .transaction, path.isEmpty, let first = mirror.history.max(by: { $0.datetime < $1.datetime }) { path.append(first) }
+            if Screen.current == .proof, path.isEmpty, let sent = mirror.history.first(where: { !mirror.spentFrom($0.tx).isEmpty }) {
+                path.append(sent)
+                path.append(AddressProof(item: sent, address: mirror.spentFrom(sent.tx)[0].address))
+            }
         }
         .onChange(of: mirror.coins.count) {
             if Screen.current == .coin, path.isEmpty, let coin = mirror.coins.max(by: { $0.anonymityScore < $1.anonymityScore }) { path.append(coin) }
@@ -1216,12 +1229,35 @@ struct TransactionView: View {
                 CopyButton("Copy transaction ID", text: item.tx)
             }
             .wasabiRows()
+            let from = mirror.spentFrom(item.tx)
+            if !from.isEmpty {
+                Section {
+                    ForEach(from, id: \.address) { group in
+                        NavigationLink(value: AddressProof(item: item, address: group.address)) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(mirror.mask(group.address)).font(.footnote.monospaced()).lineLimit(1).truncationMode(.middle).frosted(mirror.discreet)
+                                    Amount(sats: group.coins.reduce(0) { $0 + $1.amount }, mirror: mirror, font: .subheadline)
+                                }
+                                Spacer()
+                                Label { Text("Proof") } icon: { Icon(.shieldTick, size: 16) }.foregroundStyle(Wasabi.accent)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Spent from")
+                } footer: {
+                    Text("Tap an address for a picture that proves it is yours, for example for an exchange.")
+                }
+                .wasabiRows()
+            }
         }
         .readableWidth()
         .scrollContentBackground(.hidden)
         .background { Backdrop() }
         .navigationTitle(item.title)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: item.tx) { if item.amount < 0 || item.islikelycoinjoin { await mirror.loadAllCoins(spentBy: item.tx) } }
     }
 }
 

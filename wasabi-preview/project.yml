@@ -34,6 +34,7 @@ targets:
       properties:
         NSCameraUsageDescription: Scans bitcoin QR codes to fill in the address and amount.
         NSFaceIDUsageDescription: Confirms sending bitcoin.
+        NSPhotoLibraryAddUsageDescription: Saves an address proof picture to send to an exchange.
         # Export compliance, answered in App Store Connect (standard algorithms in the embedded Tor client, no documentation
         # required), so TestFlight and App Store builds stop asking per build.
         ITSAppUsesNonExemptEncryption: false
