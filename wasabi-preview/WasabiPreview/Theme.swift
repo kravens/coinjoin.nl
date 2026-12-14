@@ -377,6 +377,21 @@ extension View {
             .tint(Wasabi.accent) // sheets do not inherit the home's tint
             .wasabiAlerts(mirror)
             .overlay { if mirror.busy { ProgressView().padding().glassEffect() } }
+            .decoyCover(mirror)
+    }
+
+    func decoyCover(_ mirror: Mirror) -> some View { modifier(DecoyCover(mirror: mirror)) }
+}
+
+// Decoy: the app switcher's snapshot may be taken before the demo wallet is drawn, so the real wallet is covered as soon
+// as the app stops being in front. On every sheet as well as the home: a sheet is drawn above the home's own cover.
+struct DecoyCover: ViewModifier {
+    let mirror: Mirror
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("decoy") private var decoy = false
+
+    func body(content: Content) -> some View {
+        content.overlay { if scenePhase != .active, decoy, !mirror.demo { Backdrop().ignoresSafeArea() } }
     }
 }
 

@@ -175,7 +175,7 @@ private fun privacyFooter(mirror: Mirror): String {
 @Composable
 fun CoinScreen(mirror: Mirror, nav: Nav, coin: Coin) {
     val scope = rememberCoroutineScope()
-    LaunchedEffect(coin.id) { mirror.loadAllCoins() }
+    LaunchedEffect(coin.id) { mirror.loadAllCoins(coin = coin.id) }
     val live = mirror.coins.firstOrNull { it.id == coin.id } ?: coin
     val full = mirror.allCoins.firstOrNull { it.id == coin.id } // listcoins: adds spentBy
     val own = Bitcoin.ownEqualOutputs(coin, mirror.allCoins.ifEmpty { listOf(coin) })
@@ -213,7 +213,7 @@ fun CoinScreen(mirror: Mirror, nav: Nav, coin: Coin) {
                     val spender = full?.spentBy
                     if (spender != null) Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Secondary("Spent by", style = MaterialTheme.typography.bodyMedium)
-                        SelectionContainer { Text(spender, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        SelectionContainer { Text(mirror.mask(spender), Modifier.frosted(mirror.discreet), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                         CopyButton(spender, "Copy transaction ID")
                     } else InfoRow("Spent", "No")
                     Divider()
@@ -236,7 +236,7 @@ fun CoinScreen(mirror: Mirror, nav: Nav, coin: Coin) {
                         }
                         Divider(); InfoRow("Block", if (origin.pending) "Pending" else origin.height); Divider()
                     }
-                    SelectionContainer { Text(coin.txid, Modifier.padding(vertical = 10.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                    SelectionContainer { Text(mirror.mask(coin.txid), Modifier.padding(vertical = 10.dp).frosted(mirror.discreet), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                     CopyButton(coin.txid, "Copy transaction ID")
                     Spacer(Modifier.height(8.dp))
                 }

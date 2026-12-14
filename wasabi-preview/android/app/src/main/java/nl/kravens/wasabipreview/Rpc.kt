@@ -88,7 +88,7 @@ class WasabiRpc(private val server: Server) {
         // The same RPC credentials can also stop Wasabi, dump keys or run scripts, so this app refuses anything not on this list.
         val allowed = setOf(
             "getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin",
-            "listkeys", "loadwallet", "getnewaddress", "build", "send", "payincoinjoin", "cancelpaymentincoinjoin",
+            "listkeys", "loadwallet", "getnewaddress", "build", "broadcast", "payincoinjoin", "cancelpaymentincoinjoin",
             "startcoinjoin", "startcoinjoinsweep", "stopcoinjoin", "excludefromcoinjoin",
         )
         // listkeys: read-only, addresses, labels and key paths (public keys only), for Receive's suggestions and unpaid addresses.
@@ -130,6 +130,10 @@ class WasabiRpc(private val server: Server) {
         envelope.optJSONObject("error")?.let { throw RpcError(it.optString("message", "Wasabi error")) }
         envelope.opt("result")?.takeIf { it != JSONObject.NULL }
     }
+
+    // Never the word "null" as a payment id or a transaction: an empty answer is an error.
+    suspend fun string(method: String, params: Any = JSONArray(), wallet: String? = null): String =
+        call(method, params, wallet) as? String ?: throw RpcError("Empty response for $method")
 
     suspend fun obj(method: String, params: Any = JSONArray(), wallet: String? = null): JSONObject =
         call(method, params, wallet) as? JSONObject ?: throw RpcError("Empty response for $method")

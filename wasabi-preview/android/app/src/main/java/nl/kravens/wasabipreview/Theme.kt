@@ -404,7 +404,7 @@ fun CopyButton(text: String, title: String = "Copy") {
     val view = LocalView.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
-    TintedButton({ copy(context, text); copied = true; view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }) {
+    TintedButton({ copy(context, text, sensitive = true); copied = true; view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }) {
         Icon(if (copied) WasabiIcon.check else WasabiIcon.copy, 16.dp, LocalPalette.current.accent)
         Spacer(Modifier.width(6.dp))
         Text(if (copied) "Copied" else title, color = LocalPalette.current.accent)

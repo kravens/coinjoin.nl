@@ -52,6 +52,8 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
 
     fun saveServer(new: Server, persist: Boolean = !demo) {
         if (persist) SecureStore.save(context, new)
+        // Another computer: an answer still on its way from the old one must not land here, nor its coin list stay.
+        if (new != server) { session++; allCoins = emptyList() }
         server = new
         failingSince = null; linkError = null; status = null; updated = null; walletLoaded = false
     }
@@ -248,14 +250,18 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
         val wallet = wallet ?: return
         val info = info ?: return
         if (privacyStop == PrivacyStop.CHEAP || !info.canAutoCoinjoin || info.isAutoCoinjoin == true || info.coinjoining) return
+        val session = session
+        // An answer that comes after the decoy relocked or the wallet changed says nothing here: the hint names the wallet.
+        fun current() = session == this.session && this.wallet == wallet
         try {
             rpc.call("startcoinjoin", JSONArray(listOf("", privacyStop == PrivacyStop.BALANCED, false)), wallet)
-            coinjoinHint = null
+            if (current()) coinjoinHint = null
         } catch (e: RpcError) {
+            if (!current()) return
             coinjoinHint = if (e.needsPassphrase) "New coins arrived. Log in to $wallet on your computer and they will be made private." else e.message
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            coinjoinHint = e.message
+            if (current()) coinjoinHint = e.message
         }
     }
 
@@ -274,15 +280,20 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
         if (demo) { notice = "This is the demo wallet, so ${title.lowercase()} is not done. Your own wallet is under Connection."; return false }
         if (busy) return false // one action at a time: a second tap must never send a second payment
         busy = true
+        val session = session
         try {
-            action(password)?.let { notice = it }
+            val message = action(password)
+            if (session != this.session) return true // the decoy relocked meanwhile: nothing of this shows there
+            message?.let { notice = it }
             refresh()
             return true
         } catch (e: CancellationException) {
             throw e
         } catch (e: RpcError) {
+            if (session != this.session) return false
             if (e.needsPassphrase && password.isEmpty()) passphrase = PassphraseRequest(title, action) else notice = e.message
         } catch (e: Exception) {
+            if (session != this.session) return false
             notice = e.message ?: e.javaClass.simpleName
         } finally {
             busy = false
@@ -292,12 +303,14 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
 
     // listcoins: every coin the wallet ever had, with what spent it. Read-only; the coin screen and a transaction's
     // "Spent from" need it. Fetched again when a transaction it should know the inputs of is newer than the cache.
-    suspend fun loadAllCoins(spentBy: String? = null) {
+    suspend fun loadAllCoins(spentBy: String? = null, coin: String? = null) {
         val wallet = wallet ?: return
-        val stale = allCoins.isEmpty() || (spentBy != null && allCoins.none { it.spentBy == spentBy })
+        val stale = allCoins.isEmpty() || (spentBy != null && allCoins.none { it.spentBy == spentBy }) || (coin != null && allCoins.none { it.id == coin })
         if (!stale || demo) return
-        val all = try { rpc.array("listcoins", wallet = wallet).map(Coin::from) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
-        if (this.wallet == wallet && !demo) allCoins = all
+        val session = session
+        // A failed fetch keeps the list there is: it is older, not wrong.
+        val all = try { rpc.array("listcoins", wallet = wallet).map(Coin::from) } catch (e: CancellationException) { throw e } catch (e: Exception) { return }
+        if (this.wallet == wallet && session == this.session) allCoins = all
     }
 
     // Discreet mode (sabi's DISCREET): keep the shape, hide the digits.

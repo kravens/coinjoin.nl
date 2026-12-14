@@ -238,7 +238,7 @@ struct CoinView: View {
                 if let spender = full?.spentBy {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Spent by").foregroundStyle(.secondary).font(.subheadline)
-                        Text(spender).font(.footnote.monospaced()).textSelection(.enabled)
+                        Text(mirror.mask(spender)).font(.footnote.monospaced()).textSelection(.enabled).frosted(mirror.discreet)
                         CopyButton("Copy transaction ID", text: spender).font(.subheadline)
                     }
                 } else {
@@ -261,7 +261,7 @@ struct CoinView: View {
                     }
                     LabeledContent("Block", value: origin.pending ? "Pending" : origin.height)
                 }
-                Text(coin.txid).font(.footnote.monospaced()).textSelection(.enabled)
+                Text(mirror.mask(coin.txid)).font(.footnote.monospaced()).textSelection(.enabled).frosted(mirror.discreet)
                 CopyButton("Copy transaction ID", text: coin.txid)
             } header: {
                 Text("Came from transaction, output \(coin.index)")
@@ -273,7 +273,7 @@ struct CoinView: View {
         .background { Backdrop() }
         .navigationTitle("Coin")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await mirror.loadAllCoins() }
+        .task { await mirror.loadAllCoins(coin: coin.id) }
     }
 }
 
@@ -318,10 +318,13 @@ struct AnonymitySetGrid: View {
 extension Mirror {
     // listcoins: every coin the wallet ever had, with what spent it. Read-only; the coin screen and a transaction's
     // "Spent from" need it. Fetched again when a transaction it should know the inputs of is newer than the cache.
-    func loadAllCoins(spentBy tx: String? = nil) async {
+    func loadAllCoins(spentBy tx: String? = nil, coin: String? = nil) async {
         let stale = allCoins.isEmpty || tx.map { tx in !allCoins.contains { $0.spentBy == tx } } == true
+            || coin.map { id in !allCoins.contains { $0.id == id } } == true
         guard let wallet, stale, !demo else { return }
-        let all: [Coin] = (try? await rpc.call("listcoins", wallet: wallet)) ?? []
-        if self.wallet == wallet, !demo { allCoins = all }
+        let session = session
+        // A failed fetch keeps the list there is: it is older, not wrong.
+        guard let all: [Coin] = try? await rpc.call("listcoins", wallet: wallet) else { return }
+        if self.wallet == wallet, session == self.session { allCoins = all }
     }
 }

@@ -40,6 +40,11 @@ class BitcoinTest {
         assertTrue(pick.coins.map { it.amount } == listOf(300L, 200L, 100L, 500L) && pick.toxic) // reaching a non-private coin flags the merge
         pick = Bitcoin.pickCoins(wallet, 10, 700, onlyPrivate = true)
         assertTrue(pick.coins.map { it.amount } == listOf(300L, 200L) && !pick.toxic) // short, never toxic
+        // By fee rate: one coin of 100 000 pays 99 000 at 2 sat/vB (fee estimate 375), whatever the amount's size.
+        val big = listOf(coin(100_000, 50.0), coin(400, 1.0, index = 1))
+        val (byRate, need) = Bitcoin.pickCoins(big, 10, 99_000, 2.0)
+        assertTrue(byRate.coins.size == 1 && !byRate.toxic && need == 99_375L)
+        assertEquals(2, Bitcoin.pickCoins(big, 10, 99_900, 2.0).first.coins.size) // a second coin, and its own size counted
         val siblings = listOf(coin(100, 5.0, "a", 2), coin(100, 5.0, "a", 0), coin(100, 5.0, "b"), coin(200, 5.0, "a", 1))
         assertEquals(listOf(0, 2), Bitcoin.ownEqualOutputs(siblings[0], siblings).map { it.index })
     }

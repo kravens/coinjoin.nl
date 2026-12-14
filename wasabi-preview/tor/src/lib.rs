@@ -59,9 +59,13 @@ fn start(dir: PathBuf) -> Result<Tor, String> {
     })?;
     let bootstrapping = client.clone();
     rt.spawn(async move {
-        if let Err(e) = bootstrapping.bootstrap().await {
+        // Tried again until it works: a phone that opens the app offline gets a network later, and the error
+        // must not stay until the app is killed.
+        while let Err(e) = bootstrapping.bootstrap().await {
             *START_ERROR.lock().unwrap() = Some(e.to_string());
+            tokio::time::sleep(Duration::from_secs(5)).await;
         }
+        *START_ERROR.lock().unwrap() = None;
     });
     Ok(Tor { rt, client, conn: Default::default() })
 }

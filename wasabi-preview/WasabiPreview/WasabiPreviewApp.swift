@@ -37,7 +37,11 @@ struct RootView: View {
 @MainActor @Observable
 final class Mirror {
     var server = Keychain.load() ?? Server() {
-        didSet { failingSince = nil; linkError = nil; status = nil; updated = nil; walletLoaded = false }
+        didSet {
+            failingSince = nil; linkError = nil; status = nil; updated = nil; walletLoaded = false
+            // Another computer: an answer still on its way from the old one must not land here, nor its coin list stay.
+            if server != oldValue { session += 1; allCoins = [] }
+        }
     }
     var wallets: [String] = []
     var wallet: String? = UserDefaults.standard.string(forKey: "wallet") {
@@ -94,7 +98,7 @@ final class Mirror {
     private(set) var demo = false
     // Bumped when the demo starts or ends: a refresh still waiting on the old link checks it after every answer, so a
     // late answer from the real wallet never lands in the decoy (or the demo's in the real wallet).
-    private var session = 0
+    private(set) var session = 0
 
     enum Link { case connecting, connected, failed }
     var link: Link {
@@ -277,9 +281,13 @@ final class Mirror {
         if Screen.current != nil || ProcessInfo.processInfo.environment["WASABI_RPC_PASSWORD"] != nil { return }
         #endif
         guard !demo, privacyStop != .cheap, let wallet, let info, info.canAutoCoinjoin, info.isAutoCoinjoin != true, !info.coinjoining else { return }
+        let session = session
+        // An answer that comes after the decoy relocked or the wallet changed says nothing here: the hint names the wallet.
+        var current: Bool { session == self.session && self.wallet == wallet }
         do {
             try await rpc.call("startcoinjoin", params: ["", privacyStop == .balanced, false] as [any Sendable], wallet: wallet)
-            coinjoinHint = nil
+            if current { coinjoinHint = nil }
+        } catch where !current {
         } catch let error as RPCError where error.needsPassphrase {
             coinjoinHint = "New coins arrived. Log in to \(wallet) on your computer and they will be made private."
         } catch {
@@ -302,10 +310,14 @@ final class Mirror {
         if busy { return false } // one action at a time: a second tap must never send a second payment
         busy = true
         defer { busy = false }
+        let session = session
         do {
-            if let message = try await action(password) { notice = message }
+            let message = try await action(password)
+            guard session == self.session else { return true } // the decoy relocked meanwhile: nothing of this shows there
+            if let message { notice = message }
             await refresh()
             return true
+        } catch where session != self.session {
         } catch let error as RPCError where error.needsPassphrase && password.isEmpty {
             passphrase = PassphraseRequest(title: title, action: action)
         } catch {
@@ -551,8 +563,8 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $scanning) { ScannerSheet(network: mirror.network) { flow = .send($0) } }
         .sheet(item: $sheet) { sheet in
             switch sheet {
-            case .connection: ConnectionView(mirror: mirror)
-            case .settings: SettingsView(mirror: mirror)
+            case .connection: ConnectionView(mirror: mirror).decoyCover(mirror)
+            case .settings: SettingsView(mirror: mirror).decoyCover(mirror)
             }
         }
         .sheet(item: $flow) { flow in
@@ -565,7 +577,7 @@ struct ContentView: View {
         .overlay { if mirror.busy, flow == nil { ProgressView().padding().glassEffect() } }
         // Decoy: the app switcher's snapshot may be taken before the demo below is drawn, so the real wallet is covered
         // as soon as the app stops being in front.
-        .overlay { if scenePhase != .active, decoy, !mirror.demo { Backdrop() } }
+        .decoyCover(mirror)
         // Decoy: leaving the app puts the demo wallet back, with nothing of the real one left open behind it.
         .onChange(of: scenePhase) {
             guard scenePhase == .background, decoy, !mirror.demo else { return }
@@ -715,6 +727,7 @@ struct WasabiAlerts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: mirror.passphrase?.id) { typed = "" } // also when a decoy relock took the prompt away
             .alert(mirror.passphrase?.title ?? "", isPresented: Binding { active && mirror.passphrase != nil } set: { if !$0 { mirror.passphrase = nil } }, presenting: mirror.passphrase) { request in
                 SecureField("Wallet passphrase", text: $typed)
                 Button("Cancel", role: .cancel) { typed = "" }
@@ -952,7 +965,7 @@ struct HomeView: View {
                         // Greens up with the percentage, like the bar below it fills.
                         Icon(.shieldTick, size: 34).foregroundStyle(Color.secondary.mix(with: Wasabi.privacyStrong, by: Double(percentage) / 100))
                             .animation(.easeInOut(duration: 0.6), value: percentage)
-                        Text("\(percentage)%").font(.title.weight(.bold)).monospacedDigit().frosted(mirror.discreet)
+                        Text(mirror.discreet ? "**%" : "\(percentage)%").font(.title.weight(.bold)).monospacedDigit().frosted(mirror.discreet)
                     }
                     HStack(spacing: 5) {
                         Icon(state.active ? .play : .pause, size: 11)
@@ -961,7 +974,7 @@ struct HomeView: View {
                     .font(.subheadline).foregroundStyle(state.active ? Wasabi.accent : .secondary)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(percentage) percent private, \(state.text)")
+                .accessibilityLabel(mirror.discreet ? "Privacy hidden, \(state.text)" : "\(percentage) percent private, \(state.text)")
                 PrivacyBar(private: p.private, semi: p.semi, total: mirror.balance, discreet: mirror.discreet)
                 HStack(spacing: 6) {
                     Circle().fill(Wasabi.privacyStrong).frame(width: 8, height: 8)
@@ -1226,7 +1239,7 @@ struct TransactionView: View {
             }
             .wasabiRows()
             Section("Transaction ID") {
-                Text(item.tx).font(.footnote.monospaced()).textSelection(.enabled)
+                Text(mirror.mask(item.tx)).font(.footnote.monospaced()).textSelection(.enabled).frosted(mirror.discreet)
                 CopyButton("Copy transaction ID", text: item.tx)
             }
             .wasabiRows()
@@ -1336,6 +1349,7 @@ struct ConnectionView: View {
                         // Saving a new login also leaves the demo, so it asks what leaving does: a decoy stays a decoy.
                         if mirror.demo, !(await ownerConfirmed()) { return }
                         server.onion = server.onion.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        server.host = server.host.trimmingCharacters(in: .whitespacesAndNewlines)
                         Keychain.save(server)
                         if mirror.demo { mirror.leaveDemo() }
                         mirror.server = server

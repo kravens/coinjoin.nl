@@ -1,6 +1,6 @@
 # Wasabi Preview Mobile privacy policy
 
-Last updated: 12 December 2026
+Last updated: 14 December 2026
 
 Wasabi Preview Mobile (iOS and Android) is a companion for Wasabi Wallet running on your own computer. It collects no data: the developer runs no server, and the app contains no analytics, advertising, crash reporting or tracking.
 
@@ -18,7 +18,7 @@ Your balance, coins, transactions, addresses and payments travel only between yo
 - The connection details you enter (address, RPC user and password, onion key) are kept in the iOS Keychain or Android Keystore-backed storage.
 - Display settings such as the selected wallet, theme and privacy choice are kept in the app's local settings.
 
-Deleting the app deletes this data. Address proof pictures you saved or shared stay where you put them.
+Deleting the app deletes this data, with one exception: iOS can keep Keychain items after an app is deleted, so on an iPhone the connection details may still be there if you install the app again. To remove them, clear the fields under Connection and save before you delete the app. Address proof pictures you saved or shared stay where you put them.
 
 ## Permissions
 

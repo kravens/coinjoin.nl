@@ -315,6 +315,19 @@ enum Bitcoin {
         return (picked, toxic)
     }
 
+    // Coins for an amount plus its mining fee. The fee follows the transaction's size, not its value: about 80 vB for the
+    // frame and two outputs and 70 for each coin spent (a P2WPKH input is 68), at the fee rate plus a quarter, so the
+    // pick is never short of what Wasabi's build asks. `need` is what the coins had to cover.
+    static func pickCoins(from coins: [Coin], target: Int, sats: Int, feeRate: Double, onlyPrivate: Bool = false) -> (coins: [Coin], toxic: Bool, need: Int) {
+        var inputs = 1
+        while true {
+            let need = sats + Int((feeRate * 1.25 * Double(80 + 70 * inputs)).rounded(.up))
+            let pick = pickCoins(from: coins, target: target, need: need, onlyPrivate: onlyPrivate)
+            if pick.coins.count <= inputs { return (pick.coins, pick.toxic, need) }
+            inputs = pick.coins.count // more coins make a larger transaction: estimate again for that many
+        }
+    }
+
     // Own outputs of the same transaction with the same value as `coin`, itself included: what the wallet can count of
     // the coin's anonymity set without the full transaction (no Wasabi RPC returns one).
     static func ownEqualOutputs(of coin: Coin, among coins: [Coin]) -> [Coin] {
@@ -358,6 +371,12 @@ enum Bitcoin {
         pick = pickCoins(from: wallet, target: 10, need: 700)
         assert(pick.coins.map(\.amount) == [300, 200, 100, 500] && pick.toxic) // reaching a non-private coin flags the merge
         pick = pickCoins(from: wallet, target: 10, need: 700, onlyPrivate: true)
+        // By fee rate: one coin of 100 000 pays 99 000 at 2 sat/vB (fee estimate 375), whatever the amount's size.
+        let big = [Coin(txid: "f", index: 0, amount: 100_000, anonymityScore: 50, confirmed: true, confirmations: 6, label: nil, address: "", excludedFromCoinjoin: false, spentBy: nil),
+                   Coin(txid: "f", index: 1, amount: 400, anonymityScore: 1, confirmed: true, confirmations: 6, label: nil, address: "", excludedFromCoinjoin: false, spentBy: nil)]
+        let byRate = pickCoins(from: big, target: 10, sats: 99_000, feeRate: 2)
+        assert(byRate.coins.count == 1 && !byRate.toxic && byRate.need == 99_375)
+        assert(pickCoins(from: big, target: 10, sats: 99_900, feeRate: 2).coins.count == 2) // a second coin, and its own size counted
         assert(pick.coins.map(\.amount) == [300, 200] && !pick.toxic && pick.coins.reduce(0) { $0 + $1.amount } < 700) // short, never toxic
         let siblings = [coin(100, 5, tx: "a", index: 2), coin(100, 5, tx: "a", index: 0), coin(100, 5, tx: "b"), coin(200, 5, tx: "a", index: 1)]
         assert(ownEqualOutputs(of: siblings[0], among: siblings).map(\.index) == [0, 2]) // same tx and value only, in output order

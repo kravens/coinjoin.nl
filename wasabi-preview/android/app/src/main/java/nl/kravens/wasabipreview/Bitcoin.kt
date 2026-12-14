@@ -323,6 +323,19 @@ object Bitcoin {
         return Pick(picked, toxic)
     }
 
+    // Coins for an amount plus its mining fee. The fee follows the transaction's size, not its value: about 80 vB for the
+    // frame and two outputs and 70 for each coin spent (a P2WPKH input is 68), at the fee rate plus a quarter, so the
+    // pick is never short of what Wasabi's build asks. The Long is what the coins had to cover.
+    fun pickCoins(coins: List<Coin>, target: Int, sats: Long, feeRate: Double, onlyPrivate: Boolean = false): Pair<Pick, Long> {
+        var inputs = 1
+        while (true) {
+            val need = sats + Math.ceil(feeRate * 1.25 * (80 + 70 * inputs)).toLong()
+            val pick = pickCoins(coins, target, need, onlyPrivate)
+            if (pick.coins.size <= inputs) return pick to need
+            inputs = pick.coins.size // more coins make a larger transaction: estimate again for that many
+        }
+    }
+
     // Own outputs of the same transaction with the same value as `coin`, itself included: what the wallet can count of
     // the coin's anonymity set without the full transaction (no Wasabi RPC returns one).
     fun ownEqualOutputs(coin: Coin, coins: List<Coin>): List<Coin> =

@@ -74,7 +74,7 @@ struct WasabiRPC {
     // listcoins: read-only, every coin incl. spent ones with spentBy (public keys and addresses only, like listunspentcoins).
     static let allowed: Set<String> = [
         "getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin",
-        "listkeys", "loadwallet", "getnewaddress", "build", "send", "payincoinjoin", "cancelpaymentincoinjoin",
+        "listkeys", "loadwallet", "getnewaddress", "build", "broadcast", "payincoinjoin", "cancelpaymentincoinjoin",
         "startcoinjoin", "startcoinjoinsweep", "stopcoinjoin", "excludefromcoinjoin",
     ]
 
@@ -104,7 +104,9 @@ struct WasabiRPC {
         let statusCode: Int
         if server.transport == .onion {
             // Wasabi's HttpListener only answers its own prefix, so Host names the loopback RPC port, not the onion.
-            (statusCode, data) = try await Tor.post(authLine: server.authLine, path: "/" + (wallet ?? ""), host: "127.0.0.1:\(server.port)", authorization: credentials, body: body, retry: Self.reads.contains(method))
+            // Encoded like URL.append(path:) does below: "POST /Main Wallet HTTP/1.1" is not a request Wasabi answers.
+            let path = "/" + (wallet?.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+            (statusCode, data) = try await Tor.post(authLine: server.authLine, path: path, host: "127.0.0.1:\(server.port)", authorization: credentials, body: body, retry: Self.reads.contains(method))
         } else {
             guard var url = URL(string: "http://\(server.host):\(server.port)/") else { throw RPCError("Invalid host") }
             if let wallet { url.append(path: wallet) }
@@ -119,6 +121,8 @@ struct WasabiRPC {
         }
         if statusCode == 401 { throw RPCError("Wrong RPC user or password") }
         if statusCode == 404 { throw RPCError("Wasabi answered 404: wrong wallet name or RPC port") }
+        // An answer that is no JSON at all (a proxy's error page) gets words; a JSON shape this app does not know keeps its own error.
+        guard (try? JSONSerialization.jsonObject(with: data)) != nil else { throw RPCError("Wasabi sent something that is not JSON (HTTP \(statusCode))") }
         let envelope = try JSONDecoder().decode(E.self, from: data)
         if let error = envelope.error { throw RPCError(error.message) }
         return envelope

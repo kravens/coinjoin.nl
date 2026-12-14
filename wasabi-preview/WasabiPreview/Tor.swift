@@ -7,6 +7,10 @@ enum Tor {
     static func start() {
         let dir = URL.applicationSupportDirectory.appending(path: "tor")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true // Tor's guard choice says something about this phone; it stays out of backups
+        var url = dir
+        try? url.setResourceValues(values)
         wasabitor_start(dir.path)
     }
 

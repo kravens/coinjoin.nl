@@ -132,7 +132,7 @@ Units are points on iOS and dp on Android.
 | Segmented control | iOS segmented style; Android `Segmented` pill track |
 | Secondary button | Tinted: `accent` at 16% fill, `accent` text, capsule |
 | Link status | Tailscale mark in `accent`, Tor mark in `tor`, grey when the link timed out; pulses while connecting |
-| Discreet mode | Digits become `*`, then blurred (iOS 2.5 plus a glass capsule, Android 3 dp); addresses keep 4 characters |
+| Discreet mode | Digits become `*`, then blurred (iOS 2.5 plus a glass capsule, Android 3 dp); addresses and transaction IDs keep 4 characters; the privacy percentage shows `**%` |
 | Icons | Desktop Wasabi's icon paths (`WasabiIcons`), drawn from their SVG paths; chevrons, menu and close are stroked glyphs of equal weight |
 
 ## Layout

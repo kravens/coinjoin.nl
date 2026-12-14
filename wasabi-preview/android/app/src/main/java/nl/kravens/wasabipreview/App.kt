@@ -144,7 +144,7 @@ fun App(mirror: Mirror, theme: AppTheme, link: Bitcoin.Payment?) {
     }
 
     RefreshLoop(mirror)
-    BackHandler(nav.stack.size > 1 || drawer.isOpen) { if (drawer.isOpen) scope.launch { drawer.close() } else if ((nav.top as? Route.Send)?.step == SendStep.SUCCESS) nav.home() else nav.pop() } // Back from "Sent" must not land on Review, where Confirm would pay again
+    BackHandler(nav.stack.size > 1 || drawer.isOpen) { if (drawer.isOpen) scope.launch { drawer.close() } else if (mirror.busy && nav.top is Route.Send) Unit /* a build or send is under way: its result must be seen */ else if ((nav.top as? Route.Send)?.step == SendStep.SUCCESS) nav.home() else nav.pop() } // Back from "Sent" must not land on Review, where Confirm would pay again
     LaunchedEffect(Unit) { if (mirror.server.user.isEmpty() && !mirror.demo || mirror.screen == "connection") nav.push(Route.Connection) }
     // Decoy relock (the app went to the background): nothing of the real wallet stays open behind the demo.
     LaunchedEffect(mirror.relocks) { if (mirror.relocks > 0) { nav.home(); send = null; drawer.snapTo(DrawerValue.Closed) } }
@@ -576,10 +576,10 @@ private fun PrivacyTile(mirror: Mirror, open: () -> Unit) {
             Caption("Privacy", Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.CenterEnd)) { Glyph(Glyph.FORWARD, 12.dp, p.tertiary) }
         }
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = "$percentage percent private, $text" }) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = if (mirror.discreet) "Privacy hidden, $text" else "$percentage percent private, $text" }) {
             Icon(WasabiIcon.shieldTick, 34.dp, shield)
             Spacer(Modifier.width(10.dp))
-            Text("$percentage%", Modifier.frosted(mirror.discreet), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(if (mirror.discreet) "**%" else "$percentage%", Modifier.frosted(mirror.discreet), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         }
         androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(if (active) WasabiIcon.play else WasabiIcon.pause, 11.dp, if (active) p.accent else p.secondary)
@@ -743,7 +743,7 @@ private fun TransactionScreen(mirror: Mirror, nav: Nav, item: HistoryItem) {
             }
             item {
                 Section("Transaction ID") {
-                    SelectionContainer { Text(item.tx, Modifier.padding(vertical = 10.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                    SelectionContainer { Text(mirror.mask(item.tx), Modifier.padding(vertical = 10.dp).frosted(mirror.discreet), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                     CopyButton(item.tx, "Copy transaction ID")
                     Spacer(Modifier.height(8.dp))
                 }
