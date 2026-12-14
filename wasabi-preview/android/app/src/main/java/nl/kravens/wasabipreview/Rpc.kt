@@ -35,7 +35,9 @@ data class Server(
     val isTailscale: Boolean
         get() {
             val host = host.lowercase()
-            if (host.endsWith(".ts.net")) return true
+            // Letters, digits, hyphens and dots only: "evil.example/.ts.net" also ends in .ts.net, and would be parsed
+            // as a URL whose host is evil.example.
+            if (Regex("[a-z0-9-]+(\\.[a-z0-9-]+)*\\.ts\\.net").matches(host)) return true
             if (BuildConfig.DEBUG && host == "10.0.2.2") return true // the emulator's alias for the Mac's loopback
             val parts = host.split(".")
             val octets = parts.mapNotNull { it.toIntOrNull()?.takeIf { n -> n in 0..255 } }

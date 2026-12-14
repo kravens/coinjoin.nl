@@ -362,7 +362,7 @@ private fun SecretRow(value: String, onChange: (String) -> Unit, placeholder: St
 // The app's own preferences, for every wallet. They apply right away; the wallet's privacy choice lives on the Privacy
 // screen and the link to the computer under Connection.
 @Composable
-fun SettingsScreen(nav: Nav) {
+fun SettingsScreen(mirror: Mirror, nav: Nav) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("app", android.content.Context.MODE_PRIVATE) }
     var taproot by remember { mutableStateOf(prefs.getBoolean("taproot", true)) }
@@ -383,7 +383,9 @@ fun SettingsScreen(nav: Nav) {
                     Segmented(listOf("wasabi" to "Wasabi", "black" to "Black"), theme, Modifier.fillMaxWidth()) { theme = it; prefs.edit().putString("theme", it).apply() }
                 }
             }
-            item {
+            // Not in the demo while a login is saved: there the switch would tell whoever holds the phone that this is a
+            // decoy, and let them turn it off without the screen lock.
+            if (!mirror.demo || SecureStore.load(context) == null) item {
                 Section("Decoy", "The app opens, and returns from the background, showing the demo wallet's made-up coins, so whoever holds your phone does not see your own. The app switcher shows no preview of the app. Your wallet comes back under Connection, after your fingerprint, face or screen lock.") {
                     LabeledRow("Open with the demo wallet") { androidx.compose.material3.Switch(decoy, { decoy = it; prefs.edit().putBoolean("decoy", it).apply() }) }
                 }

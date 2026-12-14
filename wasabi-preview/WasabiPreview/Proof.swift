@@ -105,7 +105,7 @@ struct ProofCard: View {
             Divider()
             VStack(alignment: .leading, spacing: 4) {
                 Text("Spent in transaction").font(.caption).foregroundStyle(.secondary)
-                Text(item.tx.map(String.init).joined(separator: "\u{200B}")).font(.caption.monospaced()) // breaks anywhere, never with a hyphen.fixedSize(horizontal: false, vertical: true)
+                Text(item.tx.map(String.init).joined(separator: "\u{200B}")).font(.caption.monospaced()).fixedSize(horizontal: false, vertical: true) // breaks anywhere, never with a hyphen
                 Text("\(item.datetime.formatted(date: .long, time: .shortened)), \(item.pending ? "pending in the mempool" : "block \(item.height)")")
                     .font(.caption)
             }

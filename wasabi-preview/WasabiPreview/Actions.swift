@@ -562,6 +562,7 @@ struct ReviewView: View {
     let mirror: Mirror
     let review: SendView.Review
     @State private var authError: String?
+    @State private var confirming = false // from the tap on: Face ID takes a moment, and mirror.busy only starts after it
 
     var body: some View {
         List {
@@ -590,12 +591,15 @@ struct ReviewView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            PrimaryAction(title: review.inCoinjoin ? "Confirm and queue" : "Confirm and send", system: "faceid", disabled: mirror.busy) { confirm() }
+            PrimaryAction(title: review.inCoinjoin ? "Confirm and queue" : "Confirm and send", system: "faceid", disabled: mirror.busy || confirming) { confirm() }
         }
     }
 
     private func confirm() {
+        guard !confirming else { return }
+        confirming = true
         Task {
+            defer { confirming = false }
             do {
                 guard try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Send \(Bitcoin.btc(review.sats)) BTC") else { return }
             } catch {

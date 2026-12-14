@@ -144,7 +144,7 @@ fun App(mirror: Mirror, theme: AppTheme, link: Bitcoin.Payment?) {
     }
 
     RefreshLoop(mirror)
-    BackHandler(nav.stack.size > 1 || drawer.isOpen) { if (drawer.isOpen) scope.launch { drawer.close() } else nav.pop() }
+    BackHandler(nav.stack.size > 1 || drawer.isOpen) { if (drawer.isOpen) scope.launch { drawer.close() } else if ((nav.top as? Route.Send)?.step == SendStep.SUCCESS) nav.home() else nav.pop() } // Back from "Sent" must not land on Review, where Confirm would pay again
     LaunchedEffect(Unit) { if (mirror.server.user.isEmpty() && !mirror.demo || mirror.screen == "connection") nav.push(Route.Connection) }
     // Decoy relock (the app went to the background): nothing of the real wallet stays open behind the demo.
     LaunchedEffect(mirror.relocks) { if (mirror.relocks > 0) { nav.home(); send = null; drawer.snapTo(DrawerValue.Closed) } }
@@ -189,7 +189,7 @@ fun App(mirror: Mirror, theme: AppTheme, link: Bitcoin.Payment?) {
                     Route.Receive -> ReceiveScreen(mirror, nav)
                     is Route.Send -> send?.let { SendScreen(mirror, nav, it, route.step) }
                     Route.Connection -> ConnectionScreen(mirror, nav)
-                    Route.Settings -> SettingsScreen(nav)
+                    Route.Settings -> SettingsScreen(mirror, nav)
                     Route.Scanner -> ScannerScreen(mirror.network, onClose = { nav.pop() }) { payment -> nav.pop(); startSend(payment) }
                 }
             }

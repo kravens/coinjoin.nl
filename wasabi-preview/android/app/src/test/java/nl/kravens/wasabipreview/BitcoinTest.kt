@@ -53,6 +53,7 @@ class BitcoinTest {
 
     @Test fun serverRules() {
         assertTrue(Server(host = "100.101.102.103").isTailscale && Server(host = "mac.example.ts.net").isTailscale)
+        assertTrue(!Server(host = "evil.example/.ts.net").isTailscale && !Server(host = "evil.example?.ts.net").isTailscale && !Server(host = "a@b.ts.net").isTailscale && !Server(host = ".ts.net").isTailscale)
         assertTrue(!Server(host = "192.168.1.20").isTailscale && !Server(host = "100.128.0.1").isTailscale && !Server(host = "100.64.1").isTailscale)
         val onion = "a".repeat(56) + ".onion"
         assertTrue(Server(transport = Transport.ONION, onion = onion, onionKey = "KEY").isAllowed)

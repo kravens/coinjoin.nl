@@ -299,6 +299,7 @@ final class Mirror {
     @discardableResult
     func perform(_ title: String, password: String = "", _ action: @escaping @MainActor (String) async throws -> String?) async -> Bool {
         if demo { notice = "This is the demo wallet, so \(title.lowercased()) is not done. Your own wallet is under Connection."; return false }
+        if busy { return false } // one action at a time: a second tap must never send a second payment
         busy = true
         defer { busy = false }
         do {
@@ -551,7 +552,7 @@ struct ContentView: View {
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .connection: ConnectionView(mirror: mirror)
-            case .settings: SettingsView()
+            case .settings: SettingsView(mirror: mirror)
             }
         }
         .sheet(item: $flow) { flow in
@@ -1369,6 +1370,7 @@ struct SettingsView: View {
     @AppStorage("customFee") private var customFee = false
     @AppStorage("decoy") private var decoy = false
     @Environment(\.dismiss) private var dismiss
+    let mirror: Mirror
 
     var body: some View {
         NavigationStack {
@@ -1394,14 +1396,16 @@ struct SettingsView: View {
                     Text("Black keeps most of the screen pure black, so OLED pixels stay off and use less energy.")
                 }
                 .wasabiRows()
-                Section {
+                // Not in the demo while a login is saved: there the switch would tell whoever holds the phone that this is
+                // a decoy, and let them turn it off without Face ID.
+                if !mirror.demo || Keychain.load() == nil { Section {
                     Toggle("Open with the demo wallet", isOn: $decoy)
                 } header: {
                     Text("Decoy")
                 } footer: {
                     Text("The app opens, and returns from the background, showing the demo wallet's made-up coins, so whoever holds your phone does not see your own. Your wallet comes back under Connection, after Face ID or your passcode.")
                 }
-                .wasabiRows()
+                .wasabiRows() }
             }
             .scrollContentBackground(.hidden)
             .background { Backdrop() }

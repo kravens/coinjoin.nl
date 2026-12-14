@@ -272,6 +272,7 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
     // Runs a mutating action. If Wasabi says the wallet is not logged in, asks for the passphrase once and retries with it.
     suspend fun perform(title: String, password: String = "", action: suspend (String) -> String?): Boolean {
         if (demo) { notice = "This is the demo wallet, so ${title.lowercase()} is not done. Your own wallet is under Connection."; return false }
+        if (busy) return false // one action at a time: a second tap must never send a second payment
         busy = true
         try {
             action(password)?.let { notice = it }

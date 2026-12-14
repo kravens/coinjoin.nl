@@ -15,7 +15,9 @@ struct Server: Codable, Equatable {
     // Tailscale CGNAT range 100.64.0.0/10 or a MagicDNS name; anything else would send the login unencrypted.
     var isTailscale: Bool {
         let host = host.lowercased()
-        if host.hasSuffix(".ts.net") { return true }
+        // Letters, digits, hyphens and dots only: "evil.example/.ts.net" also ends in .ts.net, and would be parsed as a
+        // URL whose host is evil.example.
+        if host.wholeMatch(of: /[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net/) != nil { return true }
         #if targetEnvironment(simulator)
         if host == "127.0.0.1" { return true } // the simulator shares the Mac's loopback
         #endif

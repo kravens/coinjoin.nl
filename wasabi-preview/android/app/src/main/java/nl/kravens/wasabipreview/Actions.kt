@@ -509,11 +509,18 @@ private fun ReviewStep(mirror: Mirror, nav: Nav, review: Review) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var authError by remember { mutableStateOf<String?>(null) }
+    var confirming by remember { mutableStateOf(false) } // from the tap on: the lock screen takes a moment, and mirror.busy only starts after it
     Screen("Review", onBack = { nav.pop() }, onClose = { nav.home() }, bottom = {
-        PrimaryAction(if (review.inCoinjoin) "Confirm and queue" else "Confirm and send", WasabiIcon.check, !mirror.busy) {
+        PrimaryAction(if (review.inCoinjoin) "Confirm and queue" else "Confirm and send", WasabiIcon.check, !mirror.busy && !confirming) {
+            if (confirming) return@PrimaryAction
+            confirming = true
             scope.launch {
-                authError = authenticate(context, "Send ${Bitcoin.btc(review.sats)} BTC")
-                if (authError == null) mirror.perform(if (review.inCoinjoin) "Private payment" else "Send", review.password, review.send)
+                try {
+                    authError = authenticate(context, "Send ${Bitcoin.btc(review.sats)} BTC")
+                    if (authError == null) mirror.perform(if (review.inCoinjoin) "Private payment" else "Send", review.password, review.send)
+                } finally {
+                    confirming = false
+                }
             }
         }
     }) { padding ->

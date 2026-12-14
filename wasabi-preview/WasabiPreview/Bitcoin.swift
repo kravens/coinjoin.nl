@@ -246,8 +246,9 @@ enum Bitcoin {
 
     // Raw tx from `build`: which outpoints it spends and the output total. Fee = known inputs - outputs.
     static func inspect(hex: String) -> (inputs: [String], outputs: Int)? {
+        guard hex.count % 2 == 0 else { return nil }
         let bytes = hex.chunks(of: 2).compactMap { UInt8($0, radix: 16) }
-        guard hex.count % 2 == 0, bytes.count * 2 == hex.count, bytes.count > 4 else { return nil }
+        guard bytes.count * 2 == hex.count, bytes.count > 4 else { return nil }
         var p = 4
         var inputs: [String] = []
         var outputs = 0
@@ -365,6 +366,7 @@ enum Bitcoin {
         assert(Mirror.privacyPercentage([coin(100, 25.5)], target: 50) == 50) // semi-private counts partly, as in Wasabi
         assert(Mirror.privacyPercentage([coin(100, 50), coin(100, 1)], target: 50) == 50)
         assert(Server(host: "100.101.102.103").isTailscale && Server(host: "mac.example.ts.net").isTailscale)
+        assert(!Server(host: "evil.example/.ts.net").isTailscale && !Server(host: "evil.example?.ts.net").isTailscale && !Server(host: "a@b.ts.net").isTailscale && !Server(host: ".ts.net").isTailscale)
         assert(!Server(host: "192.168.1.20").isTailscale && !Server(host: "100.128.0.1").isTailscale && !Server(host: "100.64.1").isTailscale)
         let onion = String(repeating: "a", count: 56) + ".onion"
         assert(Server(transport: .onion, onion: onion, onionKey: "KEY").isAllowed && Server(transport: .onion, onion: onion, onionKey: "x:descriptor:x25519:KEY\n").authLine == String(repeating: "a", count: 56) + ":descriptor:x25519:KEY")
