@@ -17,6 +17,15 @@
   ],
   "versions": [
     {
+      "version": "1.4.1",
+      "buildVersion": "6",
+      "date": "2026-12-14",
+      "localizedDescription": "Security fixes. The decoy switch is no longer shown inside the decoy wallet, so it cannot be turned off without Face ID. Confirm cannot be tapped twice, so a payment is never sent twice. The Tailscale host check now refuses names with characters that do not belong in a host name. The transaction ID on an address proof picture always shows in full.",
+      "downloadURL": "https://github.com/kravens/coinjoin.nl/releases/download/wasabi-preview-mobile-1.4.1/WasabiPreviewMobile-1.4.1.ipa",
+      "size": 4913122,
+      "minOSVersion": "26.0"
+    },
+    {
       "version": "1.4",
       "buildVersion": "5",
       "date": "2026-12-05",
