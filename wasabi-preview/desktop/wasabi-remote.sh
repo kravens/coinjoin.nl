@@ -24,17 +24,18 @@ PHONE=$OUT_DIR/phone.txt
 show_qr() {
   [ -t 1 ] || return 0
   command -v qrencode >/dev/null || { say "install qrencode (brew install qrencode / sudo pacman -S qrencode) and run '$0 qr' to pair by QR code"; return 0; }
-  local code need
+  local code need wide
   code=$(tail -1 "$PHONE" | tr -d '\n' | qrencode -t ANSIUTF8 -l L)
   need=$(($(wc -l <<<"$code") + 3)) # a code that scrolls off the top cannot be scanned
-  while [ "$(tput lines)" -lt "$need" ]; do
-    read -r -p "Make this window at least $need lines high (now $(tput lines)), then press Enter. " _ || return 0
+  wide=$(($(wc -l <<<"$code") * 2)) # each line of the code is two modules high
+  while [ "$(tput lines)" -lt "$need" ] || [ "$(tput cols)" -lt "$wide" ]; do
+    read -r -p "Make this window at least $wide by $need characters (now $(tput cols) by $(tput lines)), then press Enter. " _ || return 0
   done
+  trap 'tput rmcup 2>/dev/null || clear' EXIT # Ctrl-C hides the code too
   tput smcup 2>/dev/null || true
   printf '%s\n' "$code"
   echo "In the app: Connection > Scan the pairing code. This code can move your funds: show it to nobody else."
   read -r -p "Press Enter to hide it. " _ || true
-  tput rmcup 2>/dev/null || clear
 }
 if [ "${1:-}" = qr ]; then
   grep -q '^wasabi-remote://' "$PHONE" 2>/dev/null || die "no pairing link in $PHONE; quit Wasabi and run this without 'qr' first"
@@ -62,8 +63,13 @@ esac
 
 [ -f "$CONFIG" ] || die "no $CONFIG; start Wasabi once so it writes its config, then quit it"
 # Wasabi writes its config back on exit, which would undo the changes below.
-if pgrep -fi 'wassabee|WalletWasabi\.(Fluent|Daemon)' >/dev/null; then die "quit Wasabi first, then run this again"; fi
-openssl version 2>/dev/null | grep -q '^OpenSSL 3' || die "needs OpenSSL 3 for the x25519 key (macOS: brew install openssl@3)"
+# By program name, not command line: an editor with a Wasabi file open is not Wasabi. Nor is a killed
+# one that its parent has not cleaned up yet (state Z). Linux cuts the name off at 15 characters.
+RUNNING=$(ps -axo stat=,pid=,comm= | grep -v '^Z' | grep -iE '[/ ](wassabeed?|WalletWasabi\.(Fl|Da)[^/ ]*)$' || true)
+[ -z "$RUNNING" ] || die "quit Wasabi first, then run this again. Still running (state, process number, name):
+$RUNNING"
+# Tried out rather than asked for its version: 48 bytes is the DER key whose last 32 are used below.
+[ "$(openssl genpkey -algorithm X25519 -outform DER 2>/dev/null | wc -c)" -eq 48 ] || die "this openssl cannot make an x25519 key: $(openssl version 2>&1 | head -1) (macOS: brew install openssl@3)"
 
 TS_IP=""
 if [ -x "$TAILSCALE" ]; then TS_IP=$("$TAILSCALE" ip -4 2>/dev/null | head -1 || true); fi
