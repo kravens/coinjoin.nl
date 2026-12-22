@@ -34,6 +34,42 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Connection"].exists)
     }
 
+    // An empty address is saved as it is, and the saved login can be deleted again.
+    func testEmptyAddressSavesAndTheLoginCanBeForgotten() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["WASABI_SCREEN": "connection"]
+        app.launchArguments = ["-decoy", "NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Scan the pairing code"].waitForExistence(timeout: 5))
+        app.buttons["Tailscale"].tap()
+        XCTAssertFalse(app.buttons["Forget this computer"].exists)
+        app.textFields["User"].tap()
+        app.textFields["User"].typeText("wasabi")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Menu"].waitForExistence(timeout: 5))
+        app.buttons["Menu"].tap()
+        app.buttons["menu.connection"].tap()
+        XCTAssertTrue(app.buttons["Forget this computer"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["User"].value as? String, "wasabi")
+        app.buttons["Forget this computer"].tap()
+        XCTAssertTrue(app.buttons["Forget"].waitForExistence(timeout: 5))
+        app.buttons["Forget"].tap()
+        XCTAssertTrue(app.buttons["Menu"].waitForExistence(timeout: 5))
+        app.buttons["Menu"].tap()
+        app.buttons["menu.connection"].tap()
+        XCTAssertTrue(app.buttons["Scan the pairing code"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Forget this computer"].exists)
+        XCTAssertNotEqual(app.textFields["User"].value as? String, "wasabi")
+        // Saving nothing at all leaves no login behind.
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Menu"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No computer set up yet. Open the connection in the menu to add yours."].waitForExistence(timeout: 15))
+        app.buttons["Menu"].tap()
+        app.buttons["menu.connection"].tap()
+        XCTAssertTrue(app.buttons["Scan the pairing code"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Forget this computer"].exists)
+    }
+
     // The pairing link of desktop/wasabi-remote.sh, pasted where the camera would read it, fills in the form.
     func testPairingLinkFillsTheForm() {
         UIPasteboard.general.string = "wasabi-remote://pair?host=100.101.102.103&port=37129&user=wasabi&password=p%20w"

@@ -41,7 +41,7 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
     var demo by mutableStateOf(false)
     // Bumped when the demo starts or ends: a refresh still waiting on the old link checks it after every answer, so a
     // late answer from the real wallet never lands in the decoy (or the demo's in the real wallet).
-    var session = 0
+    var session by mutableStateOf(0)
         private set
     val screen = demoScreen
     var relocks by mutableStateOf(0) // counts decoy relocks, so the screens close back to home
@@ -55,7 +55,7 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
         // Another computer: an answer still on its way from the old one must not land here, nor its coin list stay.
         if (new != server) { session++; allCoins = emptyList() }
         server = new
-        failingSince = null; linkError = null; status = null; updated = null; walletLoaded = false
+        failingSince = null; error = null; linkError = null; torProgress = null; status = null; updated = null; walletLoaded = false
     }
 
     var wallets by mutableStateOf(listOf<String>())
@@ -167,7 +167,7 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
         val session = session
         refreshing = true
         try {
-            if (server.transport == Transport.ONION) {
+            if (server.transport == Transport.ONION && !server.isBlank) {
                 withContext(Dispatchers.IO) { Tor.start(context.filesDir.resolve("tor").path) } // opens Arti's state on disk
                 if (session != this.session) return
                 // Arti waits for bootstrap before connecting anyway; polling instead keeps the progress visible.
@@ -436,11 +436,21 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
     fun leaveDemo() {
         demo = false
         session++
-        wallets = emptyList(); fees = emptyMap(); error = null; notice = null
+        wallets = emptyList(); fees = emptyMap(); notice = null; passphrase = null
+        seenIncoming = null; coinjoinHint = null; walletError = null
         wallet = prefs.getString("wallet", null)
         info = null; coins = emptyList(); history = emptyList(); payments = emptyList(); allCoins = emptyList()
         saveServer(SecureStore.load(context) ?: Server(), persist = false)
         loadPrivacyStop()
+    }
+
+    // Deletes the saved login, everything kept under a wallet's name and the decoy, which has nothing left to hide.
+    fun forgetServer() {
+        SecureStore.clear(context)
+        val edit = prefs.edit()
+        prefs.all.keys.filter { it == "wallet" || it == "decoy" || it.startsWith("privacy.") || it.startsWith("paymentStop.") }.forEach(edit::remove)
+        edit.commit()
+        leaveDemo() // clears what is on screen and loads what is saved: nothing
     }
 
     companion object {

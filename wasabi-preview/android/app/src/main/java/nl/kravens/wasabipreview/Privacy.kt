@@ -52,7 +52,8 @@ fun PrivacyScreen(mirror: Mirror, nav: Nav) {
     var sweepTo by remember { mutableStateOf("") }
     var canSetTarget by remember { mutableStateOf(false) }
     var typedTarget by remember { mutableStateOf<String?>(null) } // not null while the target is being changed
-    androidx.compose.runtime.LaunchedEffect(mirror.session, mirror.walletLoaded) { canSetTarget = mirror.canSetTarget() }
+    androidx.compose.runtime.LaunchedEffect(mirror.session, mirror.walletLoaded) { canSetTarget = false; canSetTarget = mirror.canSetTarget() }
+    val targetEditable = canSetTarget && mirror.info != null // without the wallet's info the target shown is a guess
     typedTarget?.let { typed ->
         val target = typed.toIntOrNull()?.takeIf { it in 2..300 }
         androidx.compose.material3.AlertDialog(
@@ -84,8 +85,8 @@ fun PrivacyScreen(mirror: Mirror, nav: Nav) {
                 }
                 item {
                     Section(footer = "Start runs coinjoins until every coin reaches the target, then stops. Keep making new coins private stays on and picks up whatever arrives later, like Wasabi's automatic coinjoin. " +
-                        if (canSetTarget) "Tap the target to change it." else "The target itself is set in Wasabi on your computer.") {
-                        if (canSetTarget) androidx.compose.foundation.layout.Box(Modifier.clickable { typedTarget = mirror.target.toString() }) {
+                        if (targetEditable) "Tap the target to change it." else "The target itself is set in Wasabi on your computer.") {
+                        if (targetEditable) androidx.compose.foundation.layout.Box(Modifier.clickable { typedTarget = mirror.target.toString() }) {
                             LabeledRow("Privacy target (anonymity score)") { Text(mirror.target.toString(), color = LocalPalette.current.accent) }
                         } else InfoRow("Privacy target (anonymity score)", mirror.target.toString())
                         Divider(); InfoRow("Automatic start on the computer", if (mirror.info?.isAutoCoinjoin == true) "On" else "Off")
@@ -322,12 +323,21 @@ fun ConnectionScreen(mirror: Mirror, nav: Nav) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var server by remember { mutableStateOf(mirror.server) }
     var scanning by remember { mutableStateOf(false) }
+    var forgetting by remember { mutableStateOf(false) }
+    val saved = remember(mirror.demo) { SecureStore.load(context) != null } // not on every keystroke: it asks the Keystore
     var problem by remember { mutableStateOf<Pair<Server, String>?>(null) } // what the check before Save found, for these values
     var checking by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) } // leaving the screen cancels it with the scope
     if (scanning) {
         ScannerScreen("Scan the pairing code", "the pairing link from phone.txt", server::paired, onClose = { scanning = false }) { server = it; scanning = false }
         return
     }
+    if (forgetting) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { forgetting = false },
+        title = { Text("Forget this computer?") },
+        text = { Text("Deletes the saved address, keys and login from this phone. Your wallet on the computer is not touched.") },
+        confirmButton = { TextButton({ forgetting = false; mirror.forgetServer(); nav.pop() }) { Text("Forget", color = Wasabi.error) } },
+        dismissButton = { TextButton({ forgetting = false }) { Text("Cancel") } },
+    )
     // Save first asks Wasabi for its status with the new values; what goes wrong is shown with "Save anyway" (the
     // computer may just be off).
     fun save(check: Boolean) {
@@ -335,13 +345,18 @@ fun ConnectionScreen(mirror: Mirror, nav: Nav) {
             try {
                 // Saving a new login also leaves the demo, so it asks what leaving does: a decoy stays a decoy.
                 if (mirror.demo && !ownerConfirmed(context)) return@launch
-                val saved = server.copy(onion = server.onion.trim().lowercase())
-                if (check) {
-                    try { saved.check() } catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e } catch (e: Exception) {
-                        problem = server to (e.message ?: "No answer from Wasabi")
+                server = server.copy(onion = server.onion.trim().lowercase(), host = server.host.trim())
+                val saved = server
+                if (check && !saved.isBlank) {
+                    try {
+                        // On a first setup nothing has started Tor yet: the home only does for a saved onion.
+                        if (saved.transport == Transport.ONION) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Tor.start(context.filesDir.resolve("tor").path) }
+                        saved.check()
+                    } catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e } catch (e: Exception) {
+                        problem = saved to (e.message ?: "No answer from Wasabi")
                         return@launch
                     }
-                    if (saved.copy(onion = server.onion) != server) return@launch // edited meanwhile: the next Save checks those
+                    if (saved != server) return@launch // edited meanwhile: the next Save checks those
                 }
                 if (mirror.demo) mirror.leaveDemo()
                 mirror.saveServer(saved)
@@ -375,7 +390,7 @@ fun ConnectionScreen(mirror: Mirror, nav: Nav) {
         Sections(padding) {
             item {
                 Section(footer = "desktop/wasabi-remote.sh on the computer shows a QR code that fills in everything below.") {
-                    TextButton({ scanning = true }, Modifier.fillMaxWidth()) { Text("Scan the pairing code", Modifier.fillMaxWidth(), color = LocalPalette.current.accent) }
+                    TextButton({ scanning = true }, Modifier.fillMaxWidth(), enabled = checking == null) { Text("Scan the pairing code", Modifier.fillMaxWidth(), color = LocalPalette.current.accent) }
                 }
             }
             item {
@@ -397,6 +412,12 @@ fun ConnectionScreen(mirror: Mirror, nav: Nav) {
                 Section("JSON-RPC login", "desktop/wasabi-remote.sh sets all of this up on the computer and writes these values to ~/.config/wasabi-remote/phone.txt.") {
                     Field(server.user, { server = server.copy(user = it) }, "User")
                     Divider(); SecretRow(server.password, { server = server.copy(password = it) }, "Password")
+                }
+            }
+            // Not in the demo: a decoy neither shows nor deletes the real login.
+            if (saved && !mirror.demo) item {
+                Section {
+                    TextButton({ forgetting = true }, Modifier.fillMaxWidth(), enabled = checking == null) { Text("Forget this computer", Modifier.fillMaxWidth(), color = Wasabi.error) }
                 }
             }
             item {

@@ -17,6 +17,15 @@
   ],
   "versions": [
     {
+      "version": "1.4.2",
+      "buildVersion": "7",
+      "date": "2026-12-22",
+      "localizedDescription": "Easier setup: scan the pairing code that desktop/wasabi-remote.sh shows on your computer, and Save checks the connection first. Forget this computer deletes the saved login from the phone, and an empty address can be saved. The anonymity score target can be changed from the Privacy screen when your Wasabi supports it. The screen stays open while a payment is being built or sent, so you always see its result. Fixes for sending, discreet mode and Tor.",
+      "downloadURL": "https://github.com/kravens/coinjoin.nl/releases/download/wasabi-preview-mobile-1.4.2/WasabiPreviewMobile-1.4.2.ipa",
+      "size": 4979965,
+      "minOSVersion": "26.0"
+    },
+    {
       "version": "1.4.1",
       "buildVersion": "6",
       "date": "2026-12-14",

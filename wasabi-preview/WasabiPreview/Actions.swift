@@ -290,8 +290,8 @@ struct SendView: View {
                 .navigationDestination(for: Step.self) { step in
                     switch step {
                     case .amount: amountStep
-                    case .fee: feeStep
-                    case .review: if let review { ReviewView(mirror: mirror, review: review).flowScreen("Review") { dismiss() } }
+                    case .fee: feeStep.navigationBarBackButtonHidden(mirror.busy)
+                    case .review: if let review { ReviewView(mirror: mirror, review: review).flowScreen("Review") { if !mirror.busy { dismiss() } }.navigationBarBackButtonHidden(mirror.busy) }
                     case .success: success
                     }
                 }
@@ -463,7 +463,7 @@ struct SendView: View {
                     .font(.footnote).foregroundStyle(.secondary).wasabiRows()
             }
         }
-        .flowScreen("How to pay") { dismiss() }
+        .flowScreen("How to pay") { if !mirror.busy { dismiss() } }
         .safeAreaInset(edge: .bottom) {
             PrimaryAction(title: inCoinjoin ? "Review payment" : "Review transaction", icon: .send, disabled: !amountValid || mirror.busy || !feeUsable) { prepare() }
         }

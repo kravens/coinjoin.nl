@@ -148,6 +148,8 @@ fun App(mirror: Mirror, theme: AppTheme, link: Bitcoin.Payment?) {
     LaunchedEffect(Unit) { if (mirror.server.user.isEmpty() && !mirror.demo || mirror.screen == "connection") nav.push(Route.Connection) }
     // Decoy relock (the app went to the background): nothing of the real wallet stays open behind the demo.
     LaunchedEffect(mirror.relocks) { if (mirror.relocks > 0) { nav.home(); send = null; drawer.snapTo(DrawerValue.Closed) } }
+    // Another computer, or none: a finished payment still holds the old wallet's transaction and passphrase.
+    LaunchedEffect(mirror.session) { if (nav.top !is Route.Send) send = null }
 
     Backdrop {
         ModalNavigationDrawer(

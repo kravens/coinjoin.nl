@@ -28,6 +28,12 @@ struct Server: Codable, Equatable {
     // A v3 onion is 56 base32 characters plus ".onion"; Tor itself then encrypts and authenticates the link.
     var isOnion: Bool { onion.lowercased().wholeMatch(of: /[a-z2-7]{56}\.onion/) != nil }
 
+    // Nothing to connect to yet: Save keeps it without asking anyone.
+    var isBlank: Bool { (transport == .onion ? onion : host).isEmpty }
+
+    // Nothing filled in at all: there is no login to keep or protect.
+    var isEmpty: Bool { [host, onion, onionKey, user, password].allSatisfy(\.isEmpty) }
+
     var isAllowed: Bool { transport == .onion ? isOnion : isTailscale }
 
     // C tor's ClientOnionAuthDir line, which is what Arti parses; accepts a pasted full line in the key field too.
@@ -40,21 +46,23 @@ struct Server: Codable, Equatable {
 // In an extension so the memberwise init survives. Older Keychain blobs predate the Tor fields.
 extension Server {
     // The pairing QR code of desktop/wasabi-remote.sh: wasabi-remote://pair?host=&port=&onion=&key=&user=&password=
-    // (host only with Tailscale on the computer, key only on the first run). Fills in what the code has and keeps the rest,
-    // and the chosen connection when the code has it. Only ever read from the Connection screen's own scanner.
+    // (host only with Tailscale on the computer, key only on the first run). What the code leaves out is kept only when it
+    // names the same onion: from another computer (or the demo) it would send the new login to the wrong place.
+    // Only ever read from the Connection screen's own scanner.
     func paired(_ text: String) throws -> Server {
         let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines))
         var values: [String: String] = [:]
-        for item in parts?.queryItems ?? [] { values[item.name] = item.value }
+        for item in parts?.queryItems ?? [] where item.value?.isEmpty == false { values[item.name] = item.value }
         guard parts?.scheme == "wasabi-remote", let user = values["user"], let password = values["password"],
               values["host"] != nil || values["onion"] != nil
         else { throw RPCError("Not a pairing code. Run desktop/wasabi-remote.sh on the computer and scan the code it shows.") }
-        var server = self
+        var server = values["onion"]?.lowercased() == onion.lowercased() ? self : Server()
+        server.transport = transport
         (server.user, server.password) = (user, password)
         if let host = values["host"] { server.host = host }
         if let onion = values["onion"] { server.onion = onion }
         if let key = values["key"] { server.onionKey = key }
-        if let port = values["port"].flatMap(Int.init) { server.port = port }
+        if let port = values["port"].flatMap(Int.init), (1...65535).contains(port) { server.port = port }
         if values["host"] == nil { server.transport = .onion } else if values["onion"] == nil { server.transport = .tailscale }
         return server
     }
@@ -124,6 +132,7 @@ struct WasabiRPC {
     private func post<E: Envelopeish>(_ method: String, params: any Sendable, wallet: String?, as _: E.Type) async throws -> E {
         guard Self.allowed.contains(method) else { throw RPCError("\(method) is not allowed from this app") }
         guard server != Mirror.demoServer else { throw RPCError("The demo wallet sends nothing anywhere") }
+        guard !server.isBlank else { throw RPCError("No computer set up yet. Open the connection in the menu to add yours.") }
         guard server.isAllowed else { throw RPCError("Only Tailscale addresses (100.64.0.0/10 or *.ts.net) or a Tor onion are allowed: the RPC login can move funds and plain HTTP is only safe inside WireGuard or Tor") }
         let body = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": "1", "method": method, "params": params])
         let credentials = Data("\(server.user):\(server.password)".utf8).base64EncodedString()
@@ -335,10 +344,13 @@ enum Keychain {
     }
 
     static func save(_ server: Server) {
-        SecItemDelete(query as CFDictionary)
+        clear()
+        if server.isEmpty { return }
         var q = query
         q[kSecValueData as String] = try? JSONEncoder().encode(server)
         q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         SecItemAdd(q as CFDictionary, nil)
     }
+
+    static func clear() { SecItemDelete(query as CFDictionary) }
 }

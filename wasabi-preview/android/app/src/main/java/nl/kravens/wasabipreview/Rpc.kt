@@ -47,6 +47,12 @@ data class Server(
     // A v3 onion is 56 base32 characters plus ".onion"; Tor itself then encrypts and authenticates the link.
     val isOnion: Boolean get() = Regex("[a-z2-7]{56}\\.onion").matches(onion.lowercase())
 
+    // Nothing to connect to yet: Save keeps it without asking anyone.
+    val isBlank: Boolean get() = (if (transport == Transport.ONION) onion else host).isEmpty()
+
+    // Nothing filled in at all: there is no login to keep or protect.
+    val isEmpty: Boolean get() = listOf(host, onion, onionKey, user, password).all { it.isEmpty() }
+
     val isAllowed: Boolean get() = if (transport == Transport.ONION) isOnion else isTailscale
 
     // C tor's ClientOnionAuthDir line, which is what Arti parses; accepts a pasted full line in the key field too.
@@ -54,20 +60,25 @@ data class Server(
         get() = onion.lowercase().replace(".onion", "") + ":descriptor:x25519:" + onionKey.split(":").last().trim()
 
     // The pairing QR code of desktop/wasabi-remote.sh: wasabi-remote://pair?host=&port=&onion=&key=&user=&password=
-    // (host only with Tailscale on the computer, key only on the first run). Fills in what the code has and keeps the rest,
-    // and the chosen connection when the code has it. Only ever read from the Connection screen's own scanner.
+    // (host only with Tailscale on the computer, key only on the first run). What the code leaves out is kept only when it
+    // names the same onion: from another computer (or the demo) it would send the new login to the wrong place.
+    // Only ever read from the Connection screen's own scanner.
     fun paired(text: String): Server {
         val uri = runCatching { java.net.URI(text.trim()) }.getOrNull()
-        val values = (uri?.rawQuery ?: "").split("&").filter { "=" in it }
-            .associate { it.substringBefore("=") to java.net.URLDecoder.decode(it.substringAfter("=").replace("+", "%2B"), "UTF-8") }
+        val values = runCatching {
+            (uri?.rawQuery ?: "").split("&").filter { "=" in it }
+                .associate { it.substringBefore("=") to java.net.URLDecoder.decode(it.substringAfter("=").replace("+", "%2B"), "UTF-8") }
+                .filterValues { it.isNotEmpty() }
+        }.getOrDefault(emptyMap()) // a broken %-escape is not a pairing code either
         val user = values["user"]
         val password = values["password"]
         if (uri?.scheme != "wasabi-remote" || user == null || password == null || (values["host"] == null && values["onion"] == null))
             throw RpcError("Not a pairing code. Run desktop/wasabi-remote.sh on the computer and scan the code it shows.")
-        return copy(
+        val known = if (values["onion"]?.lowercase() == onion.lowercase()) this else Server()
+        return known.copy(
             transport = if (values["host"] == null) Transport.ONION else if (values["onion"] == null) Transport.TAILSCALE else transport,
-            host = values["host"] ?: host, port = values["port"]?.toIntOrNull() ?: port, user = user, password = password,
-            onion = values["onion"] ?: onion, onionKey = values["key"] ?: onionKey,
+            host = values["host"] ?: known.host, port = values["port"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: known.port,
+            user = user, password = password, onion = values["onion"] ?: known.onion, onionKey = values["key"] ?: known.onionKey,
         )
     }
 
@@ -126,6 +137,7 @@ class WasabiRpc(private val server: Server) {
     suspend fun call(method: String, params: Any = JSONArray(), wallet: String? = null): Any? = withContext(Dispatchers.IO) {
         if (method !in allowed) throw RpcError("$method is not allowed from this app")
         if (server == Mirror.DEMO_SERVER) throw RpcError("The demo wallet sends nothing anywhere")
+        if (server.isBlank) throw RpcError("No computer set up yet. Open the connection in the menu to add yours.")
         if (!server.isAllowed) throw RpcError("Only Tailscale addresses (100.64.0.0/10 or *.ts.net) or a Tor onion are allowed: the RPC login can move funds and plain HTTP is only safe inside WireGuard or Tor")
         val body = JSONObject().put("jsonrpc", "2.0").put("id", "1").put("method", method).put("params", params).toString().toByteArray()
         val credentials = Base64.encodeToString("${server.user}:${server.password}".toByteArray(), Base64.NO_WRAP)
@@ -315,11 +327,14 @@ object SecureStore {
     }
 
     fun save(context: Context, server: Server) {
+        if (server.isEmpty) return clear(context)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val sealed = cipher.iv + cipher.doFinal(server.json().toByteArray())
         context.getSharedPreferences("secure", Context.MODE_PRIVATE).edit().putString(PREF, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
     }
+
+    fun clear(context: Context) { context.getSharedPreferences("secure", Context.MODE_PRIVATE).edit().remove(PREF).commit() }
 }
 
 // Arti, the Rust Tor client in libwasabitor.so (the same crate the iOS app links), over JNI.

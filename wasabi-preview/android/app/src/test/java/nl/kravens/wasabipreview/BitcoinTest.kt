@@ -67,8 +67,13 @@ class BitcoinTest {
         val paired = Server().paired("wasabi-remote://pair?host=100.101.102.103&port=37128&onion=$onion&key=KEY&user=wasabi&password=p%20%2B%26")
         assertTrue(paired.isAllowed && paired.password == "p +&" && paired.onionKey == "KEY" && paired.transport == Transport.TAILSCALE)
         assertEquals(Transport.ONION, Server().paired("wasabi-remote://pair?onion=x.onion&user=u&password=p").transport)
-        for (bad in listOf("bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "wasabi-remote://pair?host=100.64.0.1", "not a link"))
-            assertTrue(bad, runCatching { Server().paired(bad) }.isFailure)
+        // Another computer's code keeps nothing of this one; the same onion's keeps what it leaves out.
+        val old = Server(host = "100.64.0.1", port = 1234, user = "a", password = "b", onion = "x.onion", onionKey = "OLD")
+        assertEquals(Server(Transport.ONION, user = "u", password = "p", onion = "y.onion"), old.paired("wasabi-remote://pair?onion=y.onion&port=999999&user=u&password=p"))
+        assertEquals(Server(Transport.ONION, "100.64.0.1", 1234, "u", "p", "X.onion", "OLD"), old.paired("wasabi-remote://pair?onion=X.onion&host=&user=u&password=p"))
+        for (bad in listOf("wasabi-remote://pair?onion=x.onion&user=&password=", "wasabi-remote://pair?onion=x.onion&user=u&password=%zz", "bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "wasabi-remote://pair?host=100.64.0.1", "not a link"))
+            assertTrue(bad, runCatching { Server().paired(bad) }.exceptionOrNull() is RpcError)
+        assertTrue(Server(Transport.ONION).isEmpty && !Server(user = "wasabi").isEmpty)
     }
 
     @Test fun chainsAndFees() {

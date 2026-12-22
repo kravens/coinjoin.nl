@@ -38,6 +38,7 @@ struct PrivacyView: View {
     @State private var sweepTo = ""
     @State private var canSetTarget = false
     @State private var editingTarget = false
+    private var targetEditable: Bool { canSetTarget && mirror.info != nil } // without the wallet's info the target shown is a guess
     @State private var typedTarget = ""
 
     var body: some View {
@@ -54,7 +55,7 @@ struct PrivacyView: View {
                 }
                 .wasabiRows()
                 Section {
-                    if canSetTarget {
+                    if targetEditable {
                         Button { typedTarget = "\(mirror.target)"; editingTarget = true } label: {
                             LabeledContent { Text("\(mirror.target)").foregroundStyle(Wasabi.accent) } label: { Text("Privacy target (anonymity score)").foregroundStyle(.primary) }
                         }
@@ -70,7 +71,7 @@ struct PrivacyView: View {
                         Button { start(stopWhenAllPrivate: false) } label: { Label { Text("Keep making new coins private") } icon: { Icon(.coinjoin) } }
                     }
                 } footer: {
-                    Text("Start runs coinjoins until every coin reaches the target, then stops. Keep making new coins private stays on and picks up whatever arrives later, like Wasabi's automatic coinjoin. \(canSetTarget ? "Tap the target to change it." : "The target itself is set in Wasabi on your computer.")")
+                    Text("Start runs coinjoins until every coin reaches the target, then stops. Keep making new coins private stays on and picks up whatever arrives later, like Wasabi's automatic coinjoin. \(targetEditable ? "Tap the target to change it." : "The target itself is set in Wasabi on your computer.")")
                 }
                 .wasabiRows()
                 if mirror.wallets.count > 1 {
@@ -121,7 +122,11 @@ struct PrivacyView: View {
         .background { Backdrop() }
         .navigationTitle("Privacy")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: [mirror.session, mirror.walletLoaded ? 1 : 0]) { canSetTarget = await mirror.canSetTarget() }
+        .task(id: [mirror.session, mirror.walletLoaded ? 1 : 0]) {
+            canSetTarget = false
+            let able = await mirror.canSetTarget()
+            if !Task.isCancelled { canSetTarget = able } // a late answer from the old computer says nothing about this one
+        }
         .alert("Privacy target", isPresented: $editingTarget) {
             TextField("2 to 300", text: $typedTarget).keyboardType(.numberPad)
             Button("Cancel", role: .cancel) {}

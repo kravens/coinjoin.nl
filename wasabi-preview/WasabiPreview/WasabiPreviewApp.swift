@@ -38,7 +38,7 @@ struct RootView: View {
 final class Mirror {
     var server = Keychain.load() ?? Server() {
         didSet {
-            failingSince = nil; linkError = nil; status = nil; updated = nil; walletLoaded = false
+            failingSince = nil; error = nil; linkError = nil; torProgress = nil; status = nil; updated = nil; walletLoaded = false
             // Another computer: an answer still on its way from the old one must not land here, nor its coin list stay.
             if server != oldValue { session += 1; allCoins = [] }
         }
@@ -183,7 +183,7 @@ final class Mirror {
         let session = session
         refreshing = true
         defer { refreshing = false }
-        if server.transport == .onion {
+        if server.transport == .onion, !server.isBlank {
             await Task.detached { Tor.start() }.value // opens Arti's state on disk; keep it off the main thread
             guard session == self.session else { return }
             // Arti waits for bootstrap before connecting anyway; polling instead keeps the progress visible.
@@ -483,11 +483,21 @@ extension Mirror {
     func leaveDemo() {
         demo = false
         session += 1
-        wallets = []; fees = [:]; error = nil; notice = nil
+        wallets = []; fees = [:]; error = nil; notice = nil; passphrase = nil
         wallet = UserDefaults.standard.string(forKey: "wallet")
         server = Keychain.load() ?? Server()
         info = nil; coins = []; history = []; payments = []; allCoins = []; walletLoaded = false
         loadPrivacyStop()
+    }
+
+    // Deletes the saved login, everything kept under a wallet's name and the decoy, which has nothing left to hide.
+    func forgetServer() {
+        Keychain.clear()
+        let settings = UserDefaults.standard
+        for key in settings.dictionaryRepresentation().keys where ["wallet", "decoy"].contains(key) || key.hasPrefix("privacy.") || key.hasPrefix("paymentStop.") {
+            settings.removeObject(forKey: key)
+        }
+        leaveDemo() // clears what is on screen and loads what is saved: nothing
     }
 }
 
@@ -1292,13 +1302,14 @@ struct ConnectionView: View {
     @State private var problem: (server: Server, text: String)? // what the check before Save found, for these values
     @State private var attempt = 0 // bumped by Stop and on leaving, so a check that is still under way saves nothing
     @State private var checking = false
+    @State private var forgetting = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Button("Scan the pairing code", systemImage: "qrcode.viewfinder") { scanning = true }.tint(Wasabi.accent).listItemTint(Wasabi.accent)
+                    Button("Scan the pairing code", systemImage: "qrcode.viewfinder") { scanning = true }.tint(Wasabi.accent).listItemTint(Wasabi.accent).disabled(checking)
                 } footer: {
                     Text("desktop/wasabi-remote.sh on the computer shows a QR code that fills in everything below.")
                 }
@@ -1340,6 +1351,18 @@ struct ConnectionView: View {
                     Text("desktop/wasabi-remote.sh sets all of this up on the computer and writes these values to ~/.config/wasabi-remote/phone.txt.")
                 }
                 .wasabiRows()
+                // Not in the demo: a decoy neither shows nor deletes the real login.
+                if !mirror.demo, Keychain.load() != nil {
+                    Section {
+                        Button("Forget this computer", role: .destructive) { forgetting = true }.disabled(checking)
+                            .confirmationDialog("Forget this computer?", isPresented: $forgetting, titleVisibility: .visible) {
+                                Button("Forget", role: .destructive) { mirror.forgetServer(); dismiss() }
+                            } message: {
+                                Text("Deletes the saved address, keys and login from this phone. Your wallet on the computer is not touched.")
+                            }
+                    }
+                    .wasabiRows()
+                }
                 Section {
                     if mirror.demo {
                         Button("Leave the demo wallet") { Task { await leaveDemo() } }.tint(Wasabi.accent)
@@ -1401,7 +1424,7 @@ struct ConnectionView: View {
         if mirror.demo, !(await ownerConfirmed()) { return }
         server.onion = server.onion.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         server.host = server.host.trimmingCharacters(in: .whitespacesAndNewlines)
-        if check {
+        if check, !server.isBlank {
             attempt += 1
             let attempt = attempt
             let server = server

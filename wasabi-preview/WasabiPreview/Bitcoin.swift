@@ -352,6 +352,13 @@ enum Bitcoin {
         let paired = try? Server().paired("wasabi-remote://pair?host=100.101.102.103&port=37128&onion=\(String(repeating: "a", count: 56)).onion&key=KEY&user=wasabi&password=p%20%2B%26")
         assert(paired?.isAllowed == true && paired?.password == "p +&" && paired?.onionKey == "KEY" && paired?.transport == .tailscale)
         assert((try? Server().paired("wasabi-remote://pair?onion=x.onion&user=u&password=p"))?.transport == .onion)
+        // Another computer's code keeps nothing of this one; the same onion's keeps what it leaves out.
+        let old = Server(transport: .tailscale, host: "100.64.0.1", port: 1234, user: "a", password: "b", onion: "x.onion", onionKey: "OLD")
+        let other = try? old.paired("wasabi-remote://pair?onion=y.onion&port=999999&user=u&password=p")
+        assert(other?.host == "" && other?.onionKey == "" && other?.port == 37128)
+        let same = try? old.paired("wasabi-remote://pair?onion=X.onion&host=&user=u&password=p")
+        assert(same?.host == "100.64.0.1" && same?.onionKey == "OLD" && same?.port == 1234 && same?.password == "p")
+        assert((try? old.paired("wasabi-remote://pair?onion=x.onion&user=&password=")) == nil)
         assert((try? Server().paired("bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")) == nil && (try? Server().paired("wasabi-remote://pair?host=100.64.0.1")) == nil)
         assert(isTaproot("bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0") && !isTaproot("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"))
         assert(sats(btc: "0.001") == 100_000)
