@@ -14,7 +14,10 @@ description: |
   - Send by scanning or pasting, confirmed with your fingerprint or PIN, as a private payment inside a coinjoin round by default
   - Start and stop coinjoin from the Privacy screen
 
-  No Google Play services. Run desktop/wasabi-remote.sh on the computer (macOS or Arch) to set up the connection.
+  Set up by QR code: run desktop/wasabi-remote.sh on the computer (macOS or Arch) and scan the pairing code it shows.
+  The app checks the connection before it saves.
+
+  No Google Play services.
 license: MIT
 website: https://github.com/kravens/coinjoin.nl/tree/main/wasabi-preview
 tags: [bitcoin, wallet, privacy, coinjoin, tor]
