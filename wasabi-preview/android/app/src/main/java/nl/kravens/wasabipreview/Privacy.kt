@@ -50,6 +50,29 @@ import kotlinx.coroutines.launch
 fun PrivacyScreen(mirror: Mirror, nav: Nav) {
     val scope = rememberCoroutineScope()
     var sweepTo by remember { mutableStateOf("") }
+    var canSetTarget by remember { mutableStateOf(false) }
+    var typedTarget by remember { mutableStateOf<String?>(null) } // not null while the target is being changed
+    androidx.compose.runtime.LaunchedEffect(mirror.session, mirror.walletLoaded) { canSetTarget = mirror.canSetTarget() }
+    typedTarget?.let { typed ->
+        val target = typed.toIntOrNull()?.takeIf { it in 2..300 }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { typedTarget = null },
+            title = { Text("Privacy target") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("From 2 to 300. A higher target takes more coinjoins and mining fees. A coinjoin that is running keeps the old target until it is started again.")
+                    androidx.compose.material3.OutlinedTextField(typed, { typedTarget = it }, singleLine = true, label = { Text("2 to 300") }, isError = target == null,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                }
+            },
+            confirmButton = { TextButton({
+                val wallet = mirror.wallet
+                typedTarget = null
+                scope.launch { mirror.perform("Change target") { mirror.rpc.call("setanonscoretarget", jsonArray(target!!), wallet); null } }
+            }, enabled = target != null) { Text("Save") } },
+            dismissButton = { TextButton({ typedTarget = null }) { Text("Cancel") } },
+        )
+    }
     Screen("Privacy", onBack = { nav.pop() }) { padding ->
         Sections(padding) {
             item { WalletGate(mirror) { MusicBox(mirror) } }
@@ -60,8 +83,11 @@ fun PrivacyScreen(mirror: Mirror, nav: Nav) {
                     }
                 }
                 item {
-                    Section(footer = "Start runs coinjoins until every coin reaches the target, then stops. Keep making new coins private stays on and picks up whatever arrives later, like Wasabi's automatic coinjoin. The target itself is set in Wasabi on your computer; the RPC cannot change it.") {
-                        InfoRow("Privacy target (anonymity score)", mirror.target.toString())
+                    Section(footer = "Start runs coinjoins until every coin reaches the target, then stops. Keep making new coins private stays on and picks up whatever arrives later, like Wasabi's automatic coinjoin. " +
+                        if (canSetTarget) "Tap the target to change it." else "The target itself is set in Wasabi on your computer.") {
+                        if (canSetTarget) androidx.compose.foundation.layout.Box(Modifier.clickable { typedTarget = mirror.target.toString() }) {
+                            LabeledRow("Privacy target (anonymity score)") { Text(mirror.target.toString(), color = LocalPalette.current.accent) }
+                        } else InfoRow("Privacy target (anonymity score)", mirror.target.toString())
                         Divider(); InfoRow("Automatic start on the computer", if (mirror.info?.isAutoCoinjoin == true) "On" else "Off")
                         mirror.info?.takeIf { it.isHardwareWallet }?.let { Divider(); InfoRow("Signing", if (it.deviceSigns) "Hardware device" else "Watch-only") }
                         if (mirror.info?.coinjoining != true) {

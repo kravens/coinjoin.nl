@@ -303,6 +303,14 @@ final class Mirror {
         } catch {} // kept, so the next refresh tries again
     }
 
+    // Whether this Wasabi has setanonscoretarget, which older ones do not. Asked without the number it needs, so nothing
+    // changes: Wasabi then answers how many parameters it expected, or that there is no such method.
+    func canSetTarget() async -> Bool {
+        guard !demo, let wallet else { return false }
+        do { try await rpc.call("setanonscoretarget", wallet: wallet) } catch { return error.localizedDescription.contains("parameters were expected") }
+        return false
+    }
+
     // Runs a mutating action. If Wasabi says the wallet is not logged in, asks for the passphrase once and retries with it.
     @discardableResult
     func perform(_ title: String, password: String = "", _ action: @escaping @MainActor (String) async throws -> String?) async -> Bool {

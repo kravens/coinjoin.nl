@@ -36,6 +36,9 @@ struct ExcludeButton: View {
 struct PrivacyView: View {
     let mirror: Mirror
     @State private var sweepTo = ""
+    @State private var canSetTarget = false
+    @State private var editingTarget = false
+    @State private var typedTarget = ""
 
     var body: some View {
         List {
@@ -51,7 +54,14 @@ struct PrivacyView: View {
                 }
                 .wasabiRows()
                 Section {
-                    LabeledContent("Privacy target (anonymity score)", value: "\(mirror.target)")
+                    if canSetTarget {
+                        Button { typedTarget = "\(mirror.target)"; editingTarget = true } label: {
+                            LabeledContent { Text("\(mirror.target)").foregroundStyle(Wasabi.accent) } label: { Text("Privacy target (anonymity score)").foregroundStyle(.primary) }
+                        }
+                        .accessibilityHint("Changes the target")
+                    } else {
+                        LabeledContent("Privacy target (anonymity score)", value: "\(mirror.target)")
+                    }
                     LabeledContent("Automatic start on the computer", value: mirror.info?.isAutoCoinjoin == true ? "On" : "Off")
                     if let info = mirror.info, info.isHardwareWallet {
                         LabeledContent("Signing", value: info.deviceSigns ? "Hardware device" : "Watch-only")
@@ -60,7 +70,7 @@ struct PrivacyView: View {
                         Button { start(stopWhenAllPrivate: false) } label: { Label { Text("Keep making new coins private") } icon: { Icon(.coinjoin) } }
                     }
                 } footer: {
-                    Text("Start runs coinjoins until every coin reaches the target, then stops. Keep making new coins private stays on and picks up whatever arrives later, like Wasabi's automatic coinjoin. The target itself is set in Wasabi on your computer; the RPC cannot change it.")
+                    Text("Start runs coinjoins until every coin reaches the target, then stops. Keep making new coins private stays on and picks up whatever arrives later, like Wasabi's automatic coinjoin. \(canSetTarget ? "Tap the target to change it." : "The target itself is set in Wasabi on your computer.")")
                 }
                 .wasabiRows()
                 if mirror.wallets.count > 1 {
@@ -111,6 +121,20 @@ struct PrivacyView: View {
         .background { Backdrop() }
         .navigationTitle("Privacy")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: [mirror.session, mirror.walletLoaded ? 1 : 0]) { canSetTarget = await mirror.canSetTarget() }
+        .alert("Privacy target", isPresented: $editingTarget) {
+            TextField("2 to 300", text: $typedTarget).keyboardType(.numberPad)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { saveTarget() }.disabled(!(2...300).contains(Int(typedTarget) ?? 0))
+        } message: {
+            Text("From 2 to 300. A higher target takes more coinjoins and mining fees. A coinjoin that is running keeps the old target until it is started again.")
+        }
+    }
+
+    private func saveTarget() {
+        guard let target = Int(typedTarget) else { return }
+        let wallet = mirror.wallet
+        Task { await mirror.perform("Change target") { _ in try await mirror.rpc.call("setanonscoretarget", params: [target], wallet: wallet); return nil } }
     }
 
     // Desktop Wasabi's "music box": logo, status line and progress strip on glass, with the play or stop control beside it.

@@ -116,7 +116,7 @@ class WasabiRpc(private val server: Server) {
         val allowed = setOf(
             "getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin",
             "listkeys", "loadwallet", "getnewaddress", "build", "broadcast", "payincoinjoin", "cancelpaymentincoinjoin",
-            "startcoinjoin", "startcoinjoinsweep", "stopcoinjoin", "excludefromcoinjoin",
+            "startcoinjoin", "startcoinjoinsweep", "stopcoinjoin", "excludefromcoinjoin", "setanonscoretarget",
         )
         // listkeys: read-only, addresses, labels and key paths (public keys only), for Receive's suggestions and unpaid addresses.
         private val reads = setOf("getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin", "listkeys")

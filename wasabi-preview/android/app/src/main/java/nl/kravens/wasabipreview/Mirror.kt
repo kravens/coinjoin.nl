@@ -41,7 +41,7 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
     var demo by mutableStateOf(false)
     // Bumped when the demo starts or ends: a refresh still waiting on the old link checks it after every answer, so a
     // late answer from the real wallet never lands in the decoy (or the demo's in the real wallet).
-    private var session = 0
+    var session = 0
         private set
     val screen = demoScreen
     var relocks by mutableStateOf(0) // counts decoy relocks, so the screens close back to home
@@ -273,6 +273,18 @@ class Mirror(private val context: Context, demoScreen: String? = null, startDemo
         } catch (e: Exception) {
             if (e is CancellationException) throw e // kept otherwise, so the next refresh tries again
         }
+    }
+
+    // Whether this Wasabi has setanonscoretarget, which older ones do not. Asked without the number it needs, so nothing
+    // changes: Wasabi then answers how many parameters it expected, or that there is no such method.
+    suspend fun canSetTarget(): Boolean {
+        val wallet = wallet
+        if (demo || wallet == null) return false
+        try { rpc.call("setanonscoretarget", wallet = wallet) } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            return e.message?.contains("parameters were expected") == true
+        }
+        return false
     }
 
     // Runs a mutating action. If Wasabi says the wallet is not logged in, asks for the passphrase once and retries with it.
