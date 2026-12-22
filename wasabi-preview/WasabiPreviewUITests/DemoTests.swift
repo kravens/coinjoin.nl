@@ -19,6 +19,37 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Balance Daily"].waitForNonExistence(timeout: 5))
     }
 
+    // Save asks Wasabi first: a host that is no Tailscale address is refused in place, and nothing is saved.
+    func testSaveChecksTheConnectionFirst() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["WASABI_SCREEN": "connection"]
+        app.launchArguments = ["-decoy", "NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Scan the pairing code"].waitForExistence(timeout: 5))
+        app.buttons["Tailscale"].tap()
+        app.textFields["Host"].tap()
+        app.textFields["Host"].typeText("x.example")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Save anyway"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars["Connection"].exists)
+    }
+
+    // The pairing link of desktop/wasabi-remote.sh, pasted where the camera would read it, fills in the form.
+    func testPairingLinkFillsTheForm() {
+        UIPasteboard.general.string = "wasabi-remote://pair?host=100.101.102.103&port=37129&user=wasabi&password=p%20w"
+        let app = XCUIApplication()
+        app.launchEnvironment = ["WASABI_SCREEN": "connection"]
+        app.launchArguments = ["-decoy", "NO"]
+        app.launch()
+        app.buttons["Scan the pairing code"].tap()
+        XCTAssertTrue(app.navigationBars["Scan the pairing code"].waitForExistence(timeout: 5))
+        app.buttons["Paste"].tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["Host"].value as? String, "100.101.102.103")
+        XCTAssertEqual(app.textFields["Port"].value as? String, "37129")
+        XCTAssertEqual(app.textFields["User"].value as? String, "wasabi")
+    }
+
     // A wide screen (here a phone on its side, like iPhone Duo unfolded) shows balance and transactions side by side.
     // The coins are open and the right column is scrolled, so the screenshot shows whether both columns get the frosted
     // top bar.

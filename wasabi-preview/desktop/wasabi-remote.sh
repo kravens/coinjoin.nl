@@ -4,7 +4,11 @@
 # missing and never replaces an existing onion, client key or RPC password.
 #
 # Nothing personal is stored in this file. The Tailscale IP, onion address, RPC password and client key are read or
-# generated on the machine it runs on; the secrets the phone needs go to a 0600 file, never to the terminal.
+# generated on the machine it runs on; the secrets the phone needs go to a 0600 file. With qrencode installed they are
+# also shown as a pairing QR code for the app to scan, on the terminal's alternate screen so it leaves no scrollback.
+#
+#   bash wasabi-remote.sh       set up, then show the pairing code
+#   bash wasabi-remote.sh qr    show the pairing code again (Wasabi may be running)
 set -euo pipefail
 
 PORT=37128 # Wasabi's default JSON-RPC port
@@ -14,6 +18,29 @@ CONFIG=$WASABI_DIR/Config.json
 
 die() { echo "wasabi-remote: $*" >&2; exit 1; }
 say() { echo "wasabi-remote: $*"; }
+
+PHONE=$OUT_DIR/phone.txt
+# The last line of phone.txt is the pairing link; the app's Connection screen scans it and fills in every field.
+show_qr() {
+  [ -t 1 ] || return 0
+  command -v qrencode >/dev/null || { say "install qrencode (brew install qrencode / sudo pacman -S qrencode) and run '$0 qr' to pair by QR code"; return 0; }
+  local code need
+  code=$(tail -1 "$PHONE" | tr -d '\n' | qrencode -t ANSIUTF8 -l L)
+  need=$(($(wc -l <<<"$code") + 3)) # a code that scrolls off the top cannot be scanned
+  while [ "$(tput lines)" -lt "$need" ]; do
+    read -r -p "Make this window at least $need lines high (now $(tput lines)), then press Enter. " _ || return 0
+  done
+  tput smcup 2>/dev/null || true
+  printf '%s\n' "$code"
+  echo "In the app: Connection > Scan the pairing code. This code can move your funds: show it to nobody else."
+  read -r -p "Press Enter to hide it. " _ || true
+  tput rmcup 2>/dev/null || clear
+}
+if [ "${1:-}" = qr ]; then
+  grep -q '^wasabi-remote://' "$PHONE" 2>/dev/null || die "no pairing link in $PHONE; quit Wasabi and run this without 'qr' first"
+  show_qr
+  exit 0
+fi
 
 case $(uname -s) in
   Darwin)
@@ -102,20 +129,23 @@ if [ -s "$KEY_FILE" ] && ! grep -q ':descriptor:' "$KEY_FILE"; then # complete t
   (umask 077; printf '%s:descriptor:%s\n' "${ONION%.onion}" "$(cat "$KEY_FILE")" >"$KEY_FILE.new") && mv "$KEY_FILE.new" "$KEY_FILE"
 fi
 
-# 3. What to enter in the app's Settings. Secrets stay in files only.
-PHONE=$OUT_DIR/phone.txt
+# 3. What to enter under Connection in the app, and the same as one link for the pairing QR code.
 python3 -I - "$CONFIG" "$PORT" "$TS_IP" "$ONION" "$KEY_FILE" >"$PHONE.new" <<'PY'
-import json, os, sys
+import json, os, sys, urllib.parse
 config_path, port, ts_ip, onion, key_file = sys.argv[1:]
 config = json.loads(open(config_path, encoding="utf-8-sig").read())
-key = open(key_file).read().strip().rsplit(":", 1)[-1] if os.path.exists(key_file) else "(the phone you set up before has it)"
-print("Wasabi Preview Mobile > Settings")
+have_key = os.path.exists(key_file)
+key = open(key_file).read().strip().rsplit(":", 1)[-1] if have_key else "(the phone you set up before has it)"
+print("Wasabi Preview Mobile > Connection")
 if ts_ip:
     print(f"Tailscale  host: {ts_ip}  port: {port}")
 print(f"Tor        onion: {onion}")
 print(f"           key: {key}")
 print(f"Login      user: {config['JsonRpcUser']}  password: {config['JsonRpcPassword']}")
+pair = {"host": ts_ip, "port": port, "onion": onion, "key": key if have_key else "", "user": config["JsonRpcUser"], "password": config["JsonRpcPassword"]}
+print("wasabi-remote://pair?" + urllib.parse.urlencode({k: v for k, v in pair.items() if v}, quote_via=urllib.parse.quote))
 PY
 chmod 600 "$PHONE.new" && mv "$PHONE.new" "$PHONE"
 
-say "done. Start Wasabi, then enter the values from $PHONE on the phone and delete that file."
+say "done. Start Wasabi, then scan the pairing code in the app (or type the values from $PHONE) and delete that file."
+show_qr

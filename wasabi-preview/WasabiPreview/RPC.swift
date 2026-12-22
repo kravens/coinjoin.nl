@@ -39,6 +39,34 @@ struct Server: Codable, Equatable {
 
 // In an extension so the memberwise init survives. Older Keychain blobs predate the Tor fields.
 extension Server {
+    // The pairing QR code of desktop/wasabi-remote.sh: wasabi-remote://pair?host=&port=&onion=&key=&user=&password=
+    // (host only with Tailscale on the computer, key only on the first run). Fills in what the code has and keeps the rest,
+    // and the chosen connection when the code has it. Only ever read from the Connection screen's own scanner.
+    func paired(_ text: String) throws -> Server {
+        let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        var values: [String: String] = [:]
+        for item in parts?.queryItems ?? [] { values[item.name] = item.value }
+        guard parts?.scheme == "wasabi-remote", let user = values["user"], let password = values["password"],
+              values["host"] != nil || values["onion"] != nil
+        else { throw RPCError("Not a pairing code. Run desktop/wasabi-remote.sh on the computer and scan the code it shows.") }
+        var server = self
+        (server.user, server.password) = (user, password)
+        if let host = values["host"] { server.host = host }
+        if let onion = values["onion"] { server.onion = onion }
+        if let key = values["key"] { server.onionKey = key }
+        if let port = values["port"].flatMap(Int.init) { server.port = port }
+        if values["host"] == nil { server.transport = .onion } else if values["onion"] == nil { server.transport = .tailscale }
+        return server
+    }
+
+    // Asks Wasabi for its status with this login, so a typo shows up here and not later as a grey light on the home.
+    func check() async throws {
+        do { let _: Status = try await WasabiRPC(server: self).call("getstatus") } catch where RPCError.isTransport(error) {
+            throw RPCError("No answer from Wasabi (\(error.localizedDescription)). Check that Wasabi is running on the computer and that "
+                + (transport == .onion ? "the onion and its key are right." : "Tailscale is on, on this phone and on the computer."))
+        }
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         transport = try c.decodeIfPresent(Transport.self, forKey: .transport) ?? .tailscale

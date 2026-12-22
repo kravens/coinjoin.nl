@@ -32,7 +32,7 @@ targets:
     info:
       path: WasabiPreview/Info.plist
       properties:
-        NSCameraUsageDescription: Scans bitcoin QR codes to fill in the address and amount.
+        NSCameraUsageDescription: Scans bitcoin QR codes to fill in the address and amount, and the pairing code from your computer.
         NSFaceIDUsageDescription: Confirms sending bitcoin.
         NSPhotoLibraryAddUsageDescription: Saves an address proof picture to send to an exchange.
         # Export compliance, answered in App Store Connect (standard algorithms in the embedded Tor client, no documentation

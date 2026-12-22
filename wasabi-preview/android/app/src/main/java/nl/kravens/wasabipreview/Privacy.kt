@@ -3,6 +3,8 @@ package nl.kravens.wasabipreview
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -293,21 +295,63 @@ fun ConnectionScreen(mirror: Mirror, nav: Nav) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var server by remember { mutableStateOf(mirror.server) }
+    var scanning by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<Pair<Server, String>?>(null) } // what the check before Save found, for these values
+    var checking by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) } // leaving the screen cancels it with the scope
+    if (scanning) {
+        ScannerScreen("Scan the pairing code", "the pairing link from phone.txt", server::paired, onClose = { scanning = false }) { server = it; scanning = false }
+        return
+    }
+    // Save first asks Wasabi for its status with the new values; what goes wrong is shown with "Save anyway" (the
+    // computer may just be off).
+    fun save(check: Boolean) {
+        checking = scope.launch {
+            try {
+                // Saving a new login also leaves the demo, so it asks what leaving does: a decoy stays a decoy.
+                if (mirror.demo && !ownerConfirmed(context)) return@launch
+                val saved = server.copy(onion = server.onion.trim().lowercase())
+                if (check) {
+                    try { saved.check() } catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e } catch (e: Exception) {
+                        problem = server to (e.message ?: "No answer from Wasabi")
+                        return@launch
+                    }
+                    if (saved.copy(onion = server.onion) != server) return@launch // edited meanwhile: the next Save checks those
+                }
+                if (mirror.demo) mirror.leaveDemo()
+                mirror.saveServer(saved)
+                nav.pop()
+            } finally { if (checking == coroutineContext[kotlinx.coroutines.Job]) checking = null }
+        }
+    }
     Screen("Connection", onBack = { nav.pop() }, actions = {
         TextButton({
             // The demo's own made-up login is never saved over the real one.
             if (mirror.demo && server == mirror.server) { nav.pop(); return@TextButton }
-            scope.launch {
-                // Saving a new login also leaves the demo, so it asks what leaving does: a decoy stays a decoy.
-                if (mirror.demo && !ownerConfirmed(context)) return@launch
-                if (mirror.demo) mirror.leaveDemo()
-                val saved = server.copy(onion = server.onion.trim().lowercase())
-                mirror.saveServer(saved)
-                nav.pop()
+            save(check = true)
+        }, enabled = checking == null) { Text("Save", color = LocalPalette.current.accent) }
+    }, bottom = {
+        // Pinned below the form, not a row in it: on a phone the last rows are off screen when Save is tapped.
+        val failure = problem?.takeIf { it.first == server }?.second
+        if (checking != null || failure != null) androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(16.dp)
+                .background(androidx.compose.material3.MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) // the form scrolls under it
+                .glass(LocalPalette.current, androidx.compose.foundation.shape.RoundedCornerShape(20.dp), sources = emptyList()).padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            if (checking != null) {
+                Text(if (server.transport == Transport.ONION) "Asking Wasabi over Tor, this can take a minute…" else "Asking Wasabi…", Modifier.padding(vertical = 8.dp))
+                TextButton({ checking?.cancel(); checking = null }) { Text("Stop", color = LocalPalette.current.accent) }
+            } else {
+                warning(failure ?: "")()
+                TextButton({ save(check = false) }) { Text("Save anyway", color = LocalPalette.current.accent) }
             }
-        }) { Text("Save", color = LocalPalette.current.accent) }
+        }
     }) { padding ->
         Sections(padding) {
+            item {
+                Section(footer = "desktop/wasabi-remote.sh on the computer shows a QR code that fills in everything below.") {
+                    TextButton({ scanning = true }, Modifier.fillMaxWidth()) { Text("Scan the pairing code", Modifier.fillMaxWidth(), color = LocalPalette.current.accent) }
+                }
+            }
             item {
                 Segmented(listOf(Transport.TAILSCALE to "Tailscale", Transport.ONION to "Tor onion"), server.transport, Modifier.fillMaxWidth()) { server = server.copy(transport = it) }
             }

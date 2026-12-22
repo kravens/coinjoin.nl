@@ -349,6 +349,10 @@ enum Bitcoin {
     #if DEBUG
     // Money logic gets one runnable check; it runs once at app launch in debug builds.
     static func selfCheck() {
+        let paired = try? Server().paired("wasabi-remote://pair?host=100.101.102.103&port=37128&onion=\(String(repeating: "a", count: 56)).onion&key=KEY&user=wasabi&password=p%20%2B%26")
+        assert(paired?.isAllowed == true && paired?.password == "p +&" && paired?.onionKey == "KEY" && paired?.transport == .tailscale)
+        assert((try? Server().paired("wasabi-remote://pair?onion=x.onion&user=u&password=p"))?.transport == .onion)
+        assert((try? Server().paired("bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")) == nil && (try? Server().paired("wasabi-remote://pair?host=100.64.0.1")) == nil)
         assert(isTaproot("bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0") && !isTaproot("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"))
         assert(sats(btc: "0.001") == 100_000)
         let keys = [

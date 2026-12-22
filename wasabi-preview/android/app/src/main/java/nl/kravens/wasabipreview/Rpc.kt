@@ -53,6 +53,33 @@ data class Server(
     val authLine: String
         get() = onion.lowercase().replace(".onion", "") + ":descriptor:x25519:" + onionKey.split(":").last().trim()
 
+    // The pairing QR code of desktop/wasabi-remote.sh: wasabi-remote://pair?host=&port=&onion=&key=&user=&password=
+    // (host only with Tailscale on the computer, key only on the first run). Fills in what the code has and keeps the rest,
+    // and the chosen connection when the code has it. Only ever read from the Connection screen's own scanner.
+    fun paired(text: String): Server {
+        val uri = runCatching { java.net.URI(text.trim()) }.getOrNull()
+        val values = (uri?.rawQuery ?: "").split("&").filter { "=" in it }
+            .associate { it.substringBefore("=") to java.net.URLDecoder.decode(it.substringAfter("=").replace("+", "%2B"), "UTF-8") }
+        val user = values["user"]
+        val password = values["password"]
+        if (uri?.scheme != "wasabi-remote" || user == null || password == null || (values["host"] == null && values["onion"] == null))
+            throw RpcError("Not a pairing code. Run desktop/wasabi-remote.sh on the computer and scan the code it shows.")
+        return copy(
+            transport = if (values["host"] == null) Transport.ONION else if (values["onion"] == null) Transport.TAILSCALE else transport,
+            host = values["host"] ?: host, port = values["port"]?.toIntOrNull() ?: port, user = user, password = password,
+            onion = values["onion"] ?: onion, onionKey = values["key"] ?: onionKey,
+        )
+    }
+
+    // Asks Wasabi for its status with this login, so a typo shows up here and not later as a grey light on the home.
+    suspend fun check() {
+        try { WasabiRpc(this).call("getstatus") } catch (e: Exception) {
+            if (!RpcError.isTransport(e)) throw e
+            throw RpcError("No answer from Wasabi (${e.message}). Check that Wasabi is running on the computer and that " +
+                if (transport == Transport.ONION) "the onion and its key are right." else "Tailscale is on, on this phone and on the computer.")
+        }
+    }
+
     fun json(): String = JSONObject()
         .put("transport", transport.name.lowercase()).put("host", host).put("port", port).put("user", user)
         .put("password", password).put("onion", onion).put("onionKey", onionKey).toString()

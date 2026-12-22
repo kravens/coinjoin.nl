@@ -29,10 +29,13 @@ struct Scanner: UIViewControllerRepresentable {
 
 // Scan to pay: the camera when there is one, the fallback text otherwise; Paste and Close in both cases. Only a payable
 // on-chain payment is handed back; anything else is explained in place and scanning goes on. Reduce Motion is honoured
-// by the system presentation; the success haptic is the one effect that always plays.
-struct ScannerSheet: View {
-    let network: Bitcoin.Network?
-    let found: (Bitcoin.Payment) -> Void
+// by the system presentation; the success haptic is the one effect that always plays. Connection reads its pairing code
+// with the same sheet, through its own `parse`.
+struct ScannerSheet<Found>: View {
+    var title = "Scan to pay"
+    var fallback = "Paste the address or payment link instead."
+    let parse: (String) throws -> Found
+    let found: (Found) -> Void
     @State private var problem: String?
     @State private var done = false
     @Environment(\.dismiss) private var dismiss
@@ -43,7 +46,7 @@ struct ScannerSheet: View {
                 if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
                     Scanner(found: accept).ignoresSafeArea()
                 } else {
-                    ContentUnavailableView("Camera unavailable", systemImage: "camera", description: Text("Paste the address or payment link instead."))
+                    ContentUnavailableView("Camera unavailable", systemImage: "camera", description: Text(fallback))
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -62,7 +65,7 @@ struct ScannerSheet: View {
                 }
                 .padding()
             }
-            .navigationTitle("Scan to pay")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { dismiss() } } }
         }
@@ -72,13 +75,19 @@ struct ScannerSheet: View {
     private func accept(_ text: String) {
         guard !done else { return }
         do {
-            let payment = try Bitcoin.parse(text, network: network)
+            let value = try parse(text)
             done = true
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             dismiss()
-            found(payment)
+            found(value)
         } catch {
-            problem = error.description
+            problem = (error as? any LocalizedError)?.errorDescription ?? String(describing: error)
         }
+    }
+}
+
+extension ScannerSheet where Found == Bitcoin.Payment {
+    init(network: Bitcoin.Network?, found: @escaping (Bitcoin.Payment) -> Void) {
+        self.init(parse: { try Bitcoin.parse($0, network: network) }, found: found)
     }
 }

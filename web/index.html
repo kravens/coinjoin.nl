@@ -916,9 +916,13 @@ bash wasabi-remote.sh</pre>
             tor gets the x25519 public key, the phone gets the private key.</p>
         </details>
 
-        <h3><span class="n">4</span> Enter the values in the app</h3>
-        <p>Start Wasabi again, open <b>Settings</b> in the app and type in what
-        <code>phone.txt</code> lists:</p>
+        <h3><span class="n">4</span> Pair the app</h3>
+        <p>Start Wasabi again. With <code>qrencode</code> installed (<code>brew install qrencode</code> or
+        <code>sudo pacman -S qrencode</code>) the script ends by showing a pairing QR code: open
+        <b>Connection</b> in the app, tap <b>Scan the pairing code</b> and then <b>Save</b>, which first
+        checks that Wasabi answers. <code>bash wasabi-remote.sh qr</code> shows the code again. Show it to
+        nobody else: it holds the login.</p>
+        <p>Or type in what <code>phone.txt</code> lists:</p>
         <ul>
             <li><b>Tailscale:</b> host (your computer's <code>100.x.y.z</code> address) and port <code>37128</code></li>
             <li><b>Tor onion:</b> the <code>.onion</code> address and the client auth key; the RPC port stays <code>37128</code></li>

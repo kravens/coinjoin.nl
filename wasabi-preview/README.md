@@ -52,7 +52,8 @@ after `android/build.sh`, run `zsp publish` in `android/`.
 ## Desktop side
 
 `desktop/wasabi-remote.sh` does all of this on macOS (Homebrew tor) or Arch/Omarchy (pacman tor): quit Wasabi, run it,
-and enter the values it writes to `~/.config/wasabi-remote/phone.txt` in the app. It can be run again safely.
+and scan the pairing QR code it shows under Connection in the app (needs `qrencode`; `wasabi-remote.sh qr` shows it
+again). Without it, type in the values it writes to `~/.config/wasabi-remote/phone.txt`. It can be run again safely.
 
 By hand: in `~/.walletwasabi/client/Config.json`: `JsonRpcServerEnabled: true`, a `JsonRpcUser`/`JsonRpcPassword`, and
 `JsonRpcServerPrefixes` with `http://127.0.0.1:37128/` plus the computer's Tailscale IP. For Tor, run a separate tor

@@ -64,6 +64,11 @@ class BitcoinTest {
         assertTrue(Server(transport = Transport.ONION, onion = onion, onionKey = "KEY").isAllowed)
         assertEquals("a".repeat(56) + ":descriptor:x25519:KEY", Server(transport = Transport.ONION, onion = onion, onionKey = "x:descriptor:x25519:KEY\n").authLine)
         assertTrue(!Server(transport = Transport.ONION, onion = "100.101.102.103").isAllowed && !Server(transport = Transport.TAILSCALE, host = onion).isAllowed)
+        val paired = Server().paired("wasabi-remote://pair?host=100.101.102.103&port=37128&onion=$onion&key=KEY&user=wasabi&password=p%20%2B%26")
+        assertTrue(paired.isAllowed && paired.password == "p +&" && paired.onionKey == "KEY" && paired.transport == Transport.TAILSCALE)
+        assertEquals(Transport.ONION, Server().paired("wasabi-remote://pair?onion=x.onion&user=u&password=p").transport)
+        for (bad in listOf("bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "wasabi-remote://pair?host=100.64.0.1", "not a link"))
+            assertTrue(bad, runCatching { Server().paired(bad) }.isFailure)
     }
 
     @Test fun chainsAndFees() {

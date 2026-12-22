@@ -54,9 +54,13 @@ import java.util.concurrent.Executors
 
 // Scan to pay: the camera when it is allowed, the explanation otherwise; Paste and Close in both cases. Only a payable
 // on-chain payment is handed back; anything else is explained in place and scanning goes on. ZXing decodes on the phone,
-// so nothing (no Google service) sees the frames.
+// so nothing (no Google service) sees the frames. Connection reads its pairing code with the same screen, through its own `parse`.
 @Composable
-fun ScannerScreen(network: Bitcoin.Network?, onClose: () -> Unit, found: (Bitcoin.Payment) -> Unit) {
+fun ScannerScreen(network: Bitcoin.Network?, onClose: () -> Unit, found: (Bitcoin.Payment) -> Unit) =
+    ScannerScreen("Scan to pay", "the address or payment link", { Bitcoin.parse(it, network) }, onClose, found)
+
+@Composable
+fun <T> ScannerScreen(title: String, what: String, parse: (String) -> T, onClose: () -> Unit, found: (T) -> Unit) {
     val context = LocalContext.current
     val view = LocalView.current
     var problem by remember { mutableStateOf<String?>(null) }
@@ -68,16 +72,16 @@ fun ScannerScreen(network: Bitcoin.Network?, onClose: () -> Unit, found: (Bitcoi
     fun accept(text: String) {
         if (done) return
         try {
-            val payment = Bitcoin.parse(text, network)
+            val value = parse(text)
             done = true
             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-            found(payment)
-        } catch (e: Bitcoin.ParseError) {
+            found(value)
+        } catch (e: Exception) { // Bitcoin.ParseError or RpcError: both carry words for the user
             problem = e.message
         }
     }
 
-    Screen("Scan to pay", onBack = null, onClose = onClose, bottom = {
+    Screen(title, onBack = null, onClose = onClose, bottom = {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             problem?.let {
                 Row(Modifier.glass(LocalPalette.current, RoundedCornerShape(14.dp), sources = emptyList()).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -96,7 +100,7 @@ fun ScannerScreen(network: Bitcoin.Network?, onClose: () -> Unit, found: (Bitcoi
             if (allowed) Camera { accept(it) }
             else Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                 Text("Camera unavailable")
-                Secondary("Allow the camera to scan, or paste the address or payment link instead.")
+                Secondary("Allow the camera to scan, or paste $what instead.")
             }
         }
     }
