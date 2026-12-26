@@ -57,11 +57,7 @@ struct AddressProofView: View {
             }
             .padding(16)
         }
-        .readableWidth(520)
-        .scrollContentBackground(.hidden)
-        .background { Backdrop() }
-        .navigationTitle("Address proof")
-        .navigationBarTitleDisplayMode(.inline)
+        .detailScreen("Address proof", width: 520)
     }
 }
 

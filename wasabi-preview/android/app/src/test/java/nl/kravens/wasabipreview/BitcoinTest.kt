@@ -49,6 +49,17 @@ class BitcoinTest {
         assertEquals(listOf(0, 2), Bitcoin.ownEqualOutputs(siblings[0], siblings).map { it.index })
     }
 
+    @Test fun typedAmount() {
+        val btc = TypedAmount("0.001")
+        val sats = btc.converted(AmountUnit.SATS)
+        assertEquals(TypedAmount("100000", AmountUnit.SATS), sats)
+        assertEquals(sats, sats.converted(AmountUnit.SATS)) // picking the same unit again converts nothing
+        assertEquals("0.00100000", sats.converted(AmountUnit.BTC).text)
+        assertTrue(TypedAmount("1.2.3").invalid && !btc.invalid && !TypedAmount().invalid)
+        assertEquals("", TypedAmount("1.2.3").converted(AmountUnit.SATS).text) // nothing to convert: cleared rather than read as sats
+        assertEquals(TypedAmount("5", AmountUnit.SATS), sats.of(5))
+    }
+
     @Test fun privacyPercentage() {
         assertEquals(100, Mirror.privacyPercentage(listOf(coin(100, 50.0)), 50))
         assertEquals(0, Mirror.privacyPercentage(listOf(coin(100, 1.0)), 50))
@@ -80,10 +91,10 @@ class BitcoinTest {
         fun tx(time: Long, round: Boolean) = HistoryItem(Instant.ofEpochSecond(time), "1", -1, null, time.toString(), round)
         val chains = HistoryItem.chains(listOf(tx(1, true), tx(5, true), tx(3, false), tx(4, true), tx(2, true), tx(6, false)))
         assertEquals(listOf(listOf("6"), listOf("5", "4"), listOf("3"), listOf("2", "1")), chains.map { c -> c.map { it.tx } })
-        assertEquals(listOf("2", "6", "144"), Bitcoin.feeChoices(mapOf("2" to 9.0, "3" to 8.0, "6" to 5.0, "12" to 4.0, "144" to 2.0, "1008" to 1.0)))
-        assertEquals(listOf("2"), Bitcoin.feeChoices(mapOf("2" to 1.0)))
+        assertEquals(listOf(2, 6, 144), Bitcoin.feeChoices(mapOf(2 to 9.0, 3 to 8.0, 6 to 5.0, 12 to 4.0, 144 to 2.0, 1008 to 1.0)))
+        assertEquals(listOf(2), Bitcoin.feeChoices(mapOf(2 to 1.0)))
         assertTrue(Bitcoin.feeChoices(emptyMap()).isEmpty())
-        assertEquals(listOf("2", "144"), Bitcoin.feeChoices(mapOf("2" to 3.0, "6" to 3.0, "144" to 1.0))) // same rate as a faster target: dropped
+        assertEquals(listOf(2, 144), Bitcoin.feeChoices(mapOf(2 to 3.0, 6 to 3.0, 144 to 1.0))) // same rate as a faster target: dropped
     }
 
     @Test fun amounts() {

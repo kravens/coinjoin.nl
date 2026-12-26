@@ -123,20 +123,22 @@ class RpcError(message: String, val transport: Boolean = false) : Exception(mess
 
 class WasabiRpc(private val server: Server) {
     companion object {
-        // The same RPC credentials can also stop Wasabi, dump keys or run scripts, so this app refuses anything not on this list.
-        val allowed = setOf(
-            "getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin",
-            "listkeys", "loadwallet", "getnewaddress", "build", "broadcast", "payincoinjoin", "cancelpaymentincoinjoin",
+        // The same RPC credentials can also stop Wasabi, dump keys or run scripts, so this app refuses anything not on these lists.
+        // Reads get a short timeout and may be sent again. listcoins: every coin incl. spent ones with spentBy. listkeys: addresses,
+        // labels and key paths, for Receive's suggestions and unpaid addresses. Both give public keys only.
+        private val reads = setOf(
+            "getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin", "listkeys",
+        )
+        private val writes = setOf(
+            "loadwallet", "getnewaddress", "build", "broadcast", "payincoinjoin", "cancelpaymentincoinjoin",
             "startcoinjoin", "startcoinjoinsweep", "stopcoinjoin", "excludefromcoinjoin", "setanonscoretarget",
         )
-        // listkeys: read-only, addresses, labels and key paths (public keys only), for Receive's suggestions and unpaid addresses.
-        private val reads = setOf("getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin", "listkeys")
     }
 
     // params: positional JSONArray or named JSONObject, as the Wasabi method expects (sabi.py uses both). Returns `result`.
     suspend fun call(method: String, params: Any = JSONArray(), wallet: String? = null): Any? = withContext(Dispatchers.IO) {
-        if (method !in allowed) throw RpcError("$method is not allowed from this app")
-        if (server == Mirror.DEMO_SERVER) throw RpcError("The demo wallet sends nothing anywhere")
+        if (method !in reads && method !in writes) throw RpcError("$method is not allowed from this app")
+        if (server == DemoWallet.SERVER) throw RpcError("The demo wallet sends nothing anywhere")
         if (server.isBlank) throw RpcError("No computer set up yet. Open the connection in the menu to add yours.")
         if (!server.isAllowed) throw RpcError("Only Tailscale addresses (100.64.0.0/10 or *.ts.net) or a Tor onion are allowed: the RPC login can move funds and plain HTTP is only safe inside WireGuard or Tor")
         val body = JSONObject().put("jsonrpc", "2.0").put("id", "1").put("method", method).put("params", params).toString().toByteArray()
@@ -259,6 +261,7 @@ data class HistoryItem(
     val islikelycoinjoin: Boolean,
 ) {
     val title get() = if (islikelycoinjoin) "Privacy round" else if (!label.isNullOrEmpty()) label else if (amount > 0) "Received" else "Sent"
+    val icon get() = if (islikelycoinjoin) WasabiIcon.shield else if (amount > 0) WasabiIcon.receive else WasabiIcon.send
     val pending get() = height == "Mempool"
 
     companion object {
@@ -377,6 +380,9 @@ data class WalletKey(val fullKeyPath: String, val isInternal: Boolean, val keySt
 object Labels {
     // Wasabi keeps a label as a comma-separated set ("Alice, concert tickets").
     fun split(label: String) = label.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+    // One chip per label, whatever its capitals; the first spelling wins.
+    fun merged(chips: List<String>, more: List<String>) = more.fold(chips) { kept, label -> if (kept.any { it.equals(label, ignoreCase = true) }) kept else kept + label }
 
     // Desktop's GetLabelsWithRanking for Receive: each receive label scores 100 plus a recency bonus (100 for the newest
     // key, one less per older one, at least 1); change labels score 1. Case-insensitive, the first spelling wins.

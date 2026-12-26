@@ -308,6 +308,34 @@ struct Tile<Content: View>: View {
     }
 }
 
+// The top of a detail screen, as its own List row: what it is, its amount and value, and a last line if there is more to say.
+struct HeroTile<Mark: View, Note: View>: View {
+    let mirror: Mirror
+    let sats: Int
+    var signed = false
+    @ViewBuilder let icon: Mark
+    @ViewBuilder let note: Note
+
+    var body: some View {
+        VStack(spacing: 6) {
+            icon
+            Amount(sats: sats, mirror: mirror, signed: signed, font: .title.weight(.light))
+            if let usd = mirror.usd(abs(sats)) { Text(usd).foregroundStyle(.secondary).frosted(mirror.discreet) }
+            note
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .tileSurface()
+        .glassRow()
+    }
+}
+
+extension HeroTile where Note == EmptyView {
+    init(mirror: Mirror, sats: Int, signed: Bool = false, @ViewBuilder icon: () -> Mark) {
+        self.init(mirror: mirror, sats: sats, signed: signed, icon: icon) { EmptyView() }
+    }
+}
+
 // Glass on the Wasabi theme; on Black a near-black card, since glass over black still lights pixels.
 struct TileSurface: ViewModifier {
     @Environment(\.appTheme) private var theme
@@ -359,7 +387,16 @@ extension View {
 
     // A detail List on a wide screen (iPhone Duo unfolded) keeps its rows at a readable width, centred, with the backdrop
     // still edge to edge; on a phone the List's own margins stay.
-    func readableWidth(_ max: CGFloat = 600) -> some View { modifier(ReadableWidth(max: max)) }
+    func readableWidth(_ max: CGFloat) -> some View { modifier(ReadableWidth(max: max)) }
+
+    // A screen pushed from the home: backdrop, inline title, rows at a readable width.
+    func detailScreen(_ title: String, width: CGFloat = 600) -> some View {
+        readableWidth(width)
+            .scrollContentBackground(.hidden)
+            .background { Backdrop() }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
 
     // One screen of a flow sheet: backdrop, inline title, and the iOS 26 Close circle at the top trailing. Pushed steps keep
     // their Back button; Close leaves the whole flow. `close` must come from the sheet root, a pushed view's dismiss only pops.

@@ -2,7 +2,9 @@ package nl.kravens.wasabipreview
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,9 +21,9 @@ class MainActivity : ComponentActivity() {
     // Decoy: the app switcher shows no preview, so the real wallet never shows there either.
     // Android 13 can leave out just the app switcher's preview; before that only FLAG_SECURE hides it (and screenshots too).
     private fun hidePreview(hide: Boolean) {
-        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide)
-        else if (hide) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide)
+        else if (hide) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     private fun themeOf(prefs: SharedPreferences) = if (prefs.getString("theme", "wasabi") == "black") AppTheme.BLACK else AppTheme.WASABI
@@ -44,10 +46,10 @@ class MainActivity : ComponentActivity() {
         mirror = Mirror(applicationContext, screen, demo)
         if (live != null) {
             val key = intent.getStringExtra("onionKey")
-            mirror.saveServer(Server(
+            mirror.connect(Server(
                 if (key != null) Transport.ONION else Transport.TAILSCALE, intent.getStringExtra("rpcHost") ?: "10.0.2.2", user = intent.getStringExtra("rpcUser") ?: "preview",
                 password = live, onion = key?.substringBefore(':')?.plus(".onion") ?: "", onionKey = key ?: "",
-            ), persist = false)
+            ))
         }
         // A bitcoin: link from another app opens Send, pre-filled; anything unpayable just opens the app.
         val link = intent.data?.toString()?.let { runCatching { Bitcoin.parse(it) }.getOrNull() }

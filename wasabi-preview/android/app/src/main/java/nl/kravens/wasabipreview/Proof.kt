@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,11 +41,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
 
 // Proof of address ownership: an exchange may ask (EU Transfer of Funds Regulation) to show that the address a deposit
 // came from is yours. Wasabi's RPC cannot sign a message, so the proof is a picture of the wallet: the address, the
@@ -63,7 +66,7 @@ fun SpentFromSection(mirror: Mirror, nav: Nav, item: HistoryItem) {
             Row(Modifier.fillMaxWidth().clickable { nav.push(Route.Proof(item, address)) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(mirror.mask(address), Modifier.frosted(mirror.discreet), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis)
+                        overflow = TextOverflow.MiddleEllipsis)
                     Amount(coins.sumOf { it.amount }, mirror, Modifier.frosted(mirror.discreet), style = MaterialTheme.typography.bodyMedium)
                 }
                 Icon(WasabiIcon.shieldTick, 16.dp, p.accent)
@@ -115,7 +118,7 @@ fun ProofScreen(mirror: Mirror, nav: Nav, item: HistoryItem, address: String) {
 
 @Composable
 private fun PrimaryButton(title: String, modifier: Modifier, onClick: () -> Unit) {
-    androidx.compose.material3.Button(onClick, modifier, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = LocalPalette.current.accent, contentColor = Color.White)) { Text(title) }
+    Button(onClick, modifier, colors = ButtonDefaults.buttonColors(containerColor = LocalPalette.current.accent, contentColor = Color.White)) { Text(title) }
 }
 
 // A white, document-like card: readable on any theme and in an exchange's review tool. Full values, never masked.

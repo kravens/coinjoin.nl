@@ -1,30 +1,10 @@
 package nl.kravens.wasabipreview
 
-import androidx.compose.foundation.layout.PaddingValues
-import android.os.Build
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.border
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.Shape
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Matrix
+import android.os.Build
 import android.os.PersistableBundle
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.LinearEasing
@@ -35,16 +15,19 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,6 +36,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -70,26 +55,42 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -100,7 +101,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import java.time.Instant
 import kotlinx.coroutines.delay
 
 // The design system (colours, type, spacing, glass, layout) is written down in design/DESIGN.md: change it there first,
@@ -192,7 +193,7 @@ class Geometry(data: String) {
         if (canvas.width <= 0 || canvas.height <= 0) return Path()
         val scale = minOf(size.width / canvas.width, size.height / canvas.height)
         val out = Path().apply { addPath(path) }
-        out.asAndroidPath().transform(android.graphics.Matrix().apply {
+        out.asAndroidPath().transform(Matrix().apply {
             setScale(scale, scale)
             postTranslate(size.width / 2 - canvas.center.x * scale, size.height / 2 - canvas.center.y * scale)
         })
@@ -489,14 +490,14 @@ fun LinkStatus(mirror: Mirror) {
         Text(state, color = p.secondary)
         mirror.linkError?.let { Secondary(it) }
         mirror.updated?.let { updated ->
-            var now by remember { mutableStateOf(java.time.Instant.now()) }
-            LaunchedEffect(updated) { while (true) { now = java.time.Instant.now(); delay(1000) } }
+            var now by remember { mutableStateOf(Instant.now()) }
+            LaunchedEffect(updated) { while (true) { now = Instant.now(); delay(1000) } }
             Secondary("Last update ${relative(updated, now)} ago")
         }
     }
 }
 
-fun relative(then: java.time.Instant, now: java.time.Instant): String {
+fun relative(then: Instant, now: Instant): String {
     val s = maxOf(0, now.epochSecond - then.epochSecond)
     return when {
         s < 60 -> "$s sec" + if (s == 1L) "" else "s"
@@ -510,7 +511,7 @@ fun relative(then: java.time.Instant, now: java.time.Instant): String {
 fun PrivacyBar(private: Long, semi: Long, total: Long, discreet: Boolean) {
     val p = LocalPalette.current
     Canvas(Modifier.fillMaxWidth().height(8.dp)) {
-        val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+        val r = CornerRadius(size.height / 2)
         drawRoundRect(p.privacyNone, cornerRadius = r)
         if (total > 0 && !discreet) {
             drawRoundRect(p.privacyMedium, size = Size(size.width * (semi + private) / total, size.height), cornerRadius = r)
@@ -524,4 +525,3 @@ fun Modifier.frosted(on: Boolean): Modifier = if (on) this.blur(3.dp) else this
 
 @Composable
 fun Spinner() = CircularProgressIndicator(Modifier.size(36.dp), color = LocalPalette.current.accent, strokeWidth = 3.dp)
-

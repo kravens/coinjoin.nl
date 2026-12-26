@@ -7,8 +7,7 @@ struct ReceiveView: View {
     @State private var label = "" // what is being typed; a comma or Return turns it into a chip
     @State private var chips: [String] = [] // labels chosen so far; Wasabi stores them as one comma-separated set
     @State private var keys: [WalletKey] = [] // listkeys: earlier labels and addresses awaiting payment
-    @State private var amount = ""
-    @State private var unit = "BTC"
+    @State private var amount = TypedAmount()
     @AppStorage("taproot") private var taproot = true // Settings › Sending and receiving
     @State private var address: String?
     @State private var brightness: CGFloat?
@@ -18,21 +17,18 @@ struct ReceiveView: View {
     init(mirror: Mirror) {
         self.mirror = mirror
         #if DEBUG
-        if Screen.current == .receiveAddress { _chips = State(initialValue: ["Alice", "concert tickets"]); _amount = State(initialValue: "0.001"); _address = State(initialValue: Screen.demoTaprootAddress) }
-        // The demo coins sit on demoAddress, so its request shows the "Payment received" state.
-        if Screen.current == .receivePaid { _chips = State(initialValue: ["Bitcoin meetup refund"]); _address = State(initialValue: Screen.demoAddress) }
+        if Screen.current == .receiveAddress { _chips = State(initialValue: ["Alice", "concert tickets"]); _amount = State(initialValue: TypedAmount(text: "0.001")); _address = State(initialValue: DemoWallet.taprootAddress) }
+        // The demo coins sit on this address, so its request shows the "Payment received" state.
+        if Screen.current == .receivePaid { _chips = State(initialValue: ["Bitcoin meetup refund"]); _address = State(initialValue: DemoWallet.address) }
         #endif
     }
 
-    private var sats: Int? { unit == "BTC" ? Bitcoin.sats(btc: amount) : Int(amount) }
-    private var uri: String? { address.map { Bitcoin.uri(address: $0, sats: sats) } }
-    // Typed but not an amount ("1.2.3", nine decimals): said, because the request would silently carry no amount.
-    private var amountInvalid: Bool { !amount.trimmingCharacters(in: .whitespaces).isEmpty && (sats ?? 0) <= 0 }
+    private var uri: String? { address.map { Bitcoin.uri(address: $0, sats: amount.sats) } }
     private var labels: [String] { chips + Labels.split(label) }
     private var fullLabel: String { labels.joined(separator: ", ") }
 
     private func commit() {
-        for part in Labels.split(label) where !chips.contains(where: { $0.caseInsensitiveCompare(part) == .orderedSame }) { chips.append(part) }
+        chips = Labels.merged(chips, Labels.split(label))
         label = ""
     }
     private var screen: UIScreen? { (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen }
@@ -78,11 +74,12 @@ struct ReceiveView: View {
                     }
                 }
                 HStack {
-                    TextField("Amount (optional)", text: $amount).keyboardType(.decimalPad)
-                    Picker("Unit", selection: $unit) { Text("BTC").tag("BTC"); Text("sats").tag("sats") }.pickerStyle(.segmented).fixedSize()
+                    TextField("Amount (optional)", text: $amount.text).keyboardType(.decimalPad)
+                    UnitPicker(unit: $amount.unit)
                 }
-                if let sats, let usd = mirror.usd(sats) { Text(usd).font(.caption).foregroundStyle(.secondary).frosted(mirror.discreet) }
-                if amountInvalid { Label { Text("Not an amount") } icon: { Icon(.warning, size: 14) }.font(.caption).foregroundStyle(Wasabi.error) }
+                if let sats = amount.sats, let usd = mirror.usd(sats) { Text(usd).font(.caption).foregroundStyle(.secondary).frosted(mirror.discreet) }
+                // Said, because the request would silently carry no amount.
+                if amount.invalid { Label { Text("Not an amount") } icon: { Icon(.warning, size: 14) }.font(.caption).foregroundStyle(Wasabi.error) }
             } footer: {
                 Text("Only you see the label: Wasabi keeps it so you know later where the coins came from. Separate people or reasons with a comma. Leave the amount empty and the sender fills it in.")
             }
@@ -94,10 +91,8 @@ struct ReceiveView: View {
                     ForEach(waiting, id: \.address) { key in
                         // Show this address again instead of handing out a new one to someone who has not paid yet.
                         Button {
-                            chips = key.labels.reduce(into: []) { kept, label in // Wasabi may keep "Alice, alice"; one chip each
-                                if !kept.contains(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) { kept.append(label) }
-                            }
-                            label = ""; amount = ""; address = key.address
+                            chips = Labels.merged([], key.labels) // Wasabi may keep "Alice, alice"
+                            label = ""; amount.text = ""; address = key.address
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(key.labels.joined(separator: ", ")).lineLimit(1)
@@ -119,18 +114,14 @@ struct ReceiveView: View {
         }
         .task { keys = await mirror.loadKeys() }
         .dismissableKeyboard()
-        .onChange(of: unit) { old, new in // converts, like Send; keeping the digits would turn 1 BTC into 1 sat
-            guard let value = old == "BTC" ? Bitcoin.sats(btc: amount) : Int(amount) else { amount = ""; return }
-            amount = new == "BTC" ? Bitcoin.btc(value) : String(value)
-        }
         .safeAreaInset(edge: .bottom) {
-            PrimaryAction(title: "Create address", icon: .receive, disabled: labels.isEmpty || amountInvalid || mirror.busy) {
+            PrimaryAction(title: "Create address", icon: .receive, disabled: labels.isEmpty || amount.invalid || mirror.busy) {
                 commit()
-                let (label, taproot) = (fullLabel, taproot)
+                let (label, taproot, wallet) = (fullLabel, taproot, mirror.wallet)
                 // sabi.py: getnewaddress [label, taproot]; Wasabi refuses an empty label.
                 Task {
                     await mirror.perform("New address") { _ in
-                        address = try await mirror.rpc.call("getnewaddress", params: [label, taproot] as [any Sendable], wallet: mirror.wallet, as: NewAddress.self).address
+                        address = try await mirror.rpc.call("getnewaddress", params: [label, taproot] as [any Sendable], wallet: wallet, as: NewAddress.self).address
                         return nil
                     }
                 }
@@ -180,7 +171,7 @@ struct ReceiveView: View {
                 .tileSurface()
                 Tile("REQUEST") {
                     LabeledContent("From", value: fullLabel)
-                    if let sats, sats > 0 { LabeledContent("Amount") { Amount(sats: sats, mirror: mirror) } }
+                    if let sats = amount.sats, sats > 0 { LabeledContent("Amount") { Amount(sats: sats, mirror: mirror) } }
                     // From the address itself: a reopened one keeps the type it was made with, whatever Settings says now.
                     LabeledContent("Address type", value: Bitcoin.isTaproot(address) ? "Taproot" : "SegWit")
                 }
@@ -208,81 +199,205 @@ struct ChipLabel: LabelStyle {
     }
 }
 
+struct UnitPicker: View {
+    @Binding var unit: TypedAmount.Unit
+
+    var body: some View {
+        Picker("Unit", selection: $unit) { ForEach(TypedAmount.Unit.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented).fixedSize()
+    }
+}
+
+// What Confirm is asked about, and what it then does.
+struct Review: Identifiable {
+    let id = UUID()
+    let address: String
+    let sats: Int
+    let fee: Int?
+    let inputs: Int
+    let toxic: Bool
+    let inCoinjoin: Bool
+    let onlyPrivate: Bool
+    var sendAll = false // the mining fee comes out of the amount
+    let send: @MainActor (String) async throws -> String?
+}
+
+// The Send flow's state and what it asks Wasabi, from the first step to Done; the same model as on Android.
+@MainActor @Observable
+final class SendModel {
+    enum Fee: Hashable { case inCoinjoin, custom, blocks(Int) } // a private payment, a rate of one's own, or Wasabi's estimate for a target
+
+    private let mirror: Mirror
+    var address = ""
+    var amount = TypedAmount()
+    var label = ""
+    var fee = Fee.blocks(6)
+    var customRate = 1
+    var review: Review?
+    var sent: String? // txid, or the payment id when paid in coinjoin
+
+    init(mirror: Mirror, payment: Bitcoin.Payment?) {
+        self.mirror = mirror
+        if mirror.info?.deviceSigns != true { fee = .inCoinjoin } // the mobile default
+        if let payment { apply(payment) }
+    }
+
+    // A private payment (payincoinjoin) is the default. Not for a device-signed wallet, whose rounds need the device
+    // (payincoinjoin refuses), and not for Send all: a round cannot pay out the whole balance.
+    var privateAllowed: Bool { mirror.info?.deviceSigns != true && !sendAll }
+    var inCoinjoin: Bool { fee == .inCoinjoin && privateAllowed }
+    var onlyPrivate: Bool { mirror.privacyStop == .private } // regular transactions only
+    var spendable: [Coin] { mirror.coins.filter { $0.confirmed && (!onlyPrivate || $0.anonymityScore >= Double(mirror.target)) } }
+    var available: Int { spendable.reduce(0) { $0 + $1.amount } }
+    var confirmed: Int { mirror.coins.filter(\.confirmed).reduce(0) { $0 + $1.amount } }
+    var notYetPrivate: Int { confirmed - available } // confirmed but not yet private
+    var feeTargets: [Int] { Bitcoin.feeChoices(mirror.fees) }
+    // Only a send-all pays its fee out of the amount; anything less leaves room for the fee on top.
+    var sendAll: Bool { amount.sats == available }
+    // A round can draw on any confirmed coin; a regular transaction only on what the privacy setting lets it spend.
+    var amountValid: Bool { amount.sats.map { $0 > 0 && $0 <= (inCoinjoin ? confirmed : available) } ?? false }
+
+    // Checksums, address type and the wallet's network, in the words Bitcoin.address gives; nil while the field is empty or fine.
+    var addressError: String? {
+        guard !address.isEmpty else { return nil }
+        do { _ = try Bitcoin.parse(address, network: mirror.network); return nil } catch { return error.description }
+    }
+
+    // A regular transaction needs a rate: a target Wasabi has an estimate for, or the custom one.
+    var feeUsable: Bool {
+        switch fee {
+        case .inCoinjoin: privateAllowed
+        case .custom: true
+        case .blocks(let target): feeTargets.contains(target)
+        }
+    }
+
+    // A fee choice the screen still offers, else about an hour.
+    func keepFeeUsable(customFee: Bool) {
+        if feeUsable, fee != .custom || customFee { return }
+        if let hour = feeTargets.min(by: { abs($0 - 6) < abs($1 - 6) }) { fee = .blocks(hour) }
+    }
+
+    // A scanned or pasted payment: a link fills amount and label too, a bare address just the address.
+    func apply(_ payment: Bitcoin.Payment) {
+        address = payment.address
+        if let paid = payment.sats, paid > 0 { amount = TypedAmount(text: Bitcoin.btc(paid)) }
+        if let l = payment.label ?? payment.message, label.isEmpty { label = l }
+    }
+
+    // Pasted text that does not parse lands in the field as it is, so the inline message can say what is wrong with it.
+    func paste(_ text: String) {
+        if let payment = try? Bitcoin.parse(text, network: mirror.network) { apply(payment) } else { address = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    // Fills in `review`. The link and the wallet are the ones of this moment: whatever a refresh or the decoy puts on screen
+    // before Wasabi has answered, the payment is finished on the wallet it was reviewed for.
+    func prepare() {
+        guard let sats = amount.sats, let wallet = mirror.wallet else { return }
+        if inCoinjoin { review = privatePayment(sats, rpc: mirror.rpc, wallet: wallet) } else { buildTransaction(sats, rpc: mirror.rpc, wallet: wallet) }
+    }
+
+    // Wasabi PayInCoinJoin(address, amount, password); the passphrase is re-checked at the call. A queued payment
+    // only goes out while the wallet is in coinjoin and Wasabi does not start one for it, so this does, like the
+    // desktop's Play; stopWhenAllMixed follows the privacy setting and PlebStop is overridden for the payment's sake.
+    private func privatePayment(_ sats: Int, rpc: WasabiRPC, wallet: String) -> Review {
+        let mirror = mirror, address = address
+        return Review(address: address, sats: sats, fee: nil, inputs: 0, toxic: false, inCoinjoin: true, onlyPrivate: false) { [weak self] pw in // weak: this model holds the review
+            let stop = mirror.privacyStop, running = mirror.info?.coinjoining == true
+            let id: String
+            do {
+                id = try await rpc.call("payincoinjoin", params: [address, sats, pw] as [any Sendable], wallet: wallet)
+            } catch where RPCError.isTransport(error) {
+                // Wasabi may have queued it before the link dropped, and a second Confirm would queue it twice.
+                throw RPCError("The connection dropped before Wasabi answered (\(error.localizedDescription)). The payment may be queued already: look at the Privacy screen before you confirm again.")
+            }
+            self?.sent = id
+            if running { return nil }
+            do {
+                try await rpc.call("startcoinjoin", params: [pw, stop != .private, true] as [any Sendable], wallet: wallet)
+                if stop == .cheap { mirror.setStopAfterPayments(true, wallet) }
+            } catch {
+                return "The payment is queued, but coinjoin did not start (\(error.localizedDescription)). Start it from the Privacy screen."
+            }
+            return nil
+        }
+    }
+
+    private func buildTransaction(_ sats: Int, rpc: WasabiRPC, wallet: String) {
+        let address = address, label = label, onlyPrivate = onlyPrivate, sendAll = sendAll
+        let rate: (name: String, value: Int, satPerVByte: Double)
+        switch fee {
+        case .custom: rate = ("feeRate", customRate, Double(customRate))
+        case .blocks(let target): rate = ("feeTarget", target, mirror.fees[target] ?? 10)
+        case .inCoinjoin: return // no rate chosen; feeUsable keeps the button off
+        }
+        // Send all pays its fee out of the amount, so the coins only have to cover the amount itself.
+        let (coins, toxic, need) = sendAll
+            ? { ($0.coins, $0.toxic, sats) }(Bitcoin.pickCoins(from: mirror.coins, target: mirror.target, need: sats, onlyPrivate: onlyPrivate))
+            : Bitcoin.pickCoins(from: mirror.coins, target: mirror.target, sats: sats, feeRate: rate.satPerVByte, onlyPrivate: onlyPrivate)
+        if onlyPrivate, coins.reduce(0, { $0 + $1.amount }) < need {
+            // Said here rather than as Wasabi's "insufficient funds": the private coins cover the amount but not the fee too.
+            mirror.notice = "Your private coins cover the amount but not the mining fee as well. Send a little less, wait until more coins are private (\(mirror.btc(notYetPrivate)) is on its way), or choose Balanced."
+            return
+        }
+        // sabi.py do_send(): named params; coins as {transactionid, index} (OutPointAsTxoRefJsonConverter is case-insensitive).
+        let params: [String: any Sendable] = [
+            "payments": [["sendto": address, "amount": sats, "label": label, "subtractFee": sendAll] as [String: any Sendable]],
+            "coins": coins.map { ["transactionid": $0.txid, "index": $0.index] as [String: any Sendable] },
+            rate.name: rate.value,
+        ]
+        Task {
+            // `build` signs the transaction; its hex gives the exact fee, and is what Confirm broadcasts.
+            await mirror.perform("Build transaction") { [self] pw in
+                let hex: String = try await rpc.call("build", params: params.merging(["password": pw]) { $1 }, wallet: wallet)
+                let parsed = Bitcoin.inspect(hex: hex)
+                let byId = Dictionary(uniqueKeysWithValues: coins.map { ($0.id, $0.amount) })
+                let inputs = parsed?.inputs.compactMap { byId[$0] }
+                let fee = inputs.flatMap { $0.count == parsed?.inputs.count ? $0.reduce(0, +) - parsed!.outputs : nil }
+                self.review = Review(address: address, sats: sats, fee: fee, inputs: parsed?.inputs.count ?? coins.count, toxic: toxic, inCoinjoin: false, onlyPrivate: onlyPrivate, sendAll: sendAll) { [weak self] _ in
+                    // The transaction on the Review screen itself, already signed. Wasabi's `send` would build a new one,
+                    // whose fee can differ when the estimates moved; sending this one twice is still one payment.
+                    let result: SendResult = try await rpc.call("broadcast", params: [hex])
+                    self?.sent = result.txid
+                    return nil
+                }
+                return nil
+            }
+        }
+    }
+}
+
 // Send as bitcoin.design's step-by-step flow: where to, how much, how fast, then review, Face ID and a success screen.
 struct SendView: View {
     let mirror: Mirror
-    @State private var path: [Step] = []
-    @State private var address = ""
-    @State private var amount = ""
-    @State private var unit = "BTC"
-    @State private var label = ""
-    @State private var feeTarget = "6"
-    @State private var customRate = 1
+    @State private var model: SendModel
+    @State private var path: [Step]
     @AppStorage("customFee") private var customFee = false // Settings › Sending and receiving
     @State private var scanning = false
-    @State private var review: Review?
-    @State private var sent: String? // txid, or the payment id when paid in coinjoin
     @Environment(\.dismiss) private var dismiss
 
     enum Step: Hashable { case amount, fee, review, success }
-
-    struct Review: Identifiable {
-        let id = UUID()
-        let address: String
-        let sats: Int
-        let fee: Int?
-        let inputs: Int
-        let toxic: Bool
-        let inCoinjoin: Bool
-        let onlyPrivate: Bool
-        var subtractFee = false // send all: the mining fee comes out of the amount
-        let password: String // from the build step; lives here only until the flow closes
-        let send: @MainActor (String) async throws -> String?
-    }
 
     // `payment` comes from the home's scanner: the flow opens where there is still something to decide. The amount step
     // when the link has no (usable) amount, the fee step when it has; the review and Face ID are never skipped.
     init(mirror: Mirror, payment: Bitcoin.Payment? = nil) {
         self.mirror = mirror
-        if mirror.info?.deviceSigns != true { _feeTarget = State(initialValue: "private") } // the mobile default
-        if let payment {
-            _address = State(initialValue: payment.address)
-            _label = State(initialValue: payment.label ?? payment.message ?? "")
-            if let sats = payment.sats, sats > 0 { _amount = State(initialValue: Bitcoin.btc(sats)) }
-            if mirror.ready { _path = State(initialValue: amountValid ? [.amount, .fee] : [.amount]) }
-        }
+        let model = SendModel(mirror: mirror, payment: payment)
+        var path: [Step] = payment == nil || !mirror.ready ? [] : model.amountValid ? [.amount, .fee] : [.amount]
         #if DEBUG
-        guard payment == nil, let screen = Screen.current, screen.prefilledSend else { return }
-        _address = State(initialValue: Screen.demoAddress)
-        _label = State(initialValue: "Demo")
-        _amount = State(initialValue: "0.0015")
-        let demo = Review(address: Screen.demoAddress, sats: 150_000, fee: 1_234, inputs: 2, toxic: true, inCoinjoin: false, onlyPrivate: false, password: "") { _ in nil }
-        switch screen {
-        case .sendAmount, .sendAmountHigh: _path = State(initialValue: [.amount])
-        case .sendFee: _path = State(initialValue: [.amount, .fee])
-        case .sendReview: _review = State(initialValue: demo); _path = State(initialValue: [.amount, .fee, .review])
-        case .sendSuccess: _review = State(initialValue: demo); _sent = State(initialValue: Screen.demoTxid); _path = State(initialValue: [.amount, .fee, .review, .success])
-        default: break
+        if payment == nil, let screen = Screen.current, screen.prefilledSend {
+            model.apply(Bitcoin.Payment(address: DemoWallet.address, sats: 150_000, label: "Demo", message: nil))
+            let demo = Review(address: DemoWallet.address, sats: 150_000, fee: 1_234, inputs: 2, toxic: true, inCoinjoin: false, onlyPrivate: false) { _ in nil }
+            switch screen {
+            case .sendFee: path = [.amount, .fee]
+            case .sendReview: model.review = demo; path = [.amount, .fee, .review]
+            case .sendSuccess: model.review = demo; model.sent = Screen.demoTxid; path = [.amount, .fee, .review, .success]
+            default: path = [.amount]
+            }
         }
         #endif
+        _model = State(initialValue: model)
+        _path = State(initialValue: path)
     }
-
-    // A private payment (payincoinjoin) is the default. Not for a device-signed wallet, whose rounds need the device
-    // (payincoinjoin refuses), and not for Send all: a round cannot pay out the whole balance.
-    private var privateAllowed: Bool { mirror.info?.deviceSigns != true && !sendAll }
-    private var inCoinjoin: Bool { feeTarget == "private" && privateAllowed }
-    private var onlyPrivate: Bool { mirror.privacyStop == .private } // regular transactions only
-    private var sats: Int? { unit == "BTC" ? Bitcoin.sats(btc: amount) : Int(amount) }
-    private var spendable: [Coin] { mirror.coins.filter { $0.confirmed && (!onlyPrivate || $0.anonymityScore >= Double(mirror.target)) } }
-    private var available: Int { spendable.reduce(0) { $0 + $1.amount } }
-    private var confirmed: Int { mirror.coins.filter(\.confirmed).reduce(0) { $0 + $1.amount } }
-    private var notYetPrivate: Int { confirmed - available } // confirmed but not yet private
-    private var feeTargets: [String] { Bitcoin.feeChoices(mirror.fees) }
-    // Only a send-all pays its fee out of the amount; anything less leaves room for the fee on top.
-    private var sendAll: Bool { sats == available }
-    private var subtractFee: Bool { sendAll }
-    // A round can draw on any confirmed coin; a regular transaction only on what the privacy setting lets it spend.
-    private var amountValid: Bool { (sats ?? 0) > 0 && sats! <= (inCoinjoin ? confirmed : available) }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -291,20 +406,20 @@ struct SendView: View {
                     switch step {
                     case .amount: amountStep
                     case .fee: feeStep.navigationBarBackButtonHidden(mirror.busy)
-                    case .review: if let review { ReviewView(mirror: mirror, review: review).flowScreen("Review") { if !mirror.busy { dismiss() } }.navigationBarBackButtonHidden(mirror.busy) }
+                    case .review: if let review = model.review { ReviewView(mirror: mirror, review: review).flowScreen("Review") { if !mirror.busy { dismiss() } }.navigationBarBackButtonHidden(mirror.busy) }
                     case .success: success
                     }
                 }
         }
         .flowSheet(mirror)
         .interactiveDismissDisabled(mirror.busy) // a half-finished build or send should not be swiped away
-        .sheet(isPresented: $scanning) { ScannerSheet(network: mirror.network, found: apply) }
-        .onChange(of: review?.id) { if review != nil { path.append(.review) } }
+        .sheet(isPresented: $scanning) { ScannerSheet(network: mirror.network, found: model.apply) }
+        .onChange(of: model.review?.id) { if model.review != nil { path.append(.review) } }
         // On `sent` rather than on perform's result: a retry from the passphrase prompt succeeds outside the Review screen.
-        .onChange(of: sent) { if sent != nil { path.append(.success) } }
+        .onChange(of: model.sent) { if model.sent != nil { path.append(.success) } }
         // Fee rates may arrive after the view appears; keep the picker on a target Wasabi actually offers.
-        .onChange(of: feeTargets, initial: true) { keepFeeTargetUsable() }
-        .onChange(of: privateAllowed) { keepFeeTargetUsable() }
+        .onChange(of: model.feeTargets, initial: true) { model.keepFeeUsable(customFee: customFee) }
+        .onChange(of: model.privateAllowed) { model.keepFeeUsable(customFee: customFee) }
     }
 
     // Step 1: where to. Scanning is the primary way in, as the guide suggests; paste and typing are right there too.
@@ -314,16 +429,16 @@ struct SendView: View {
                 HStack(spacing: 12) {
                     Button { scanning = true } label: { HStack(spacing: 8) { Icon(.qr); Text("Scan QR") }.frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
-                    Button { paste(UIPasteboard.general.string ?? "") } label: { HStack(spacing: 8) { Icon(.paste); Text("Paste") }.frame(maxWidth: .infinity) }
+                    Button { model.paste(UIPasteboard.general.string ?? "") } label: { HStack(spacing: 8) { Icon(.paste); Text("Paste") }.frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                 }
                 .controlSize(.large)
                 .lineLimit(1)
                 .glassRow()
                 .padding(.bottom, 4)
-                TextField("Address or bitcoin: link", text: $address, axis: .vertical)
+                TextField("Address or bitcoin: link", text: $model.address, axis: .vertical)
                     .font(.callout.monospaced()).autocorrectionDisabled().textInputAutocapitalization(.never)
-                if let addressError {
+                if let addressError = model.addressError {
                     Label { Text(addressError) } icon: { Icon(.warning, size: 14) }.font(.caption).foregroundStyle(Wasabi.error)
                 }
             } header: {
@@ -332,7 +447,7 @@ struct SendView: View {
             .wasabiRows()
             .walletGate(mirror)
             Section {
-                TextField("Who are you paying", text: $label)
+                TextField("Who are you paying", text: $model.label)
             } header: {
                 Text("Label")
             } footer: {
@@ -343,17 +458,11 @@ struct SendView: View {
         .dismissableKeyboard()
         .flowScreen("Send") { dismiss() }
         .safeAreaInset(edge: .bottom) {
-            PrimaryAction(title: "Continue", system: "chevron.right", disabled: address.isEmpty || addressError != nil) {
-                paste(address) // typed or pasted by the keyboard: a link fills the amount too, and an address goes on as Bitcoin.address wrote it
+            PrimaryAction(title: "Continue", system: "chevron.right", disabled: model.address.isEmpty || model.addressError != nil) {
+                model.paste(model.address) // typed or pasted by the keyboard: a link fills the amount too, and an address goes on as Bitcoin.address wrote it
                 path.append(.amount)
             }
         }
-    }
-
-    // Checksums, address type and the wallet's network, in the words Bitcoin.address gives; nil while the field is empty or fine.
-    private var addressError: String? {
-        guard !address.isEmpty else { return nil }
-        do { _ = try Bitcoin.parse(address, network: mirror.network); return nil } catch { return error.description }
     }
 
     // Step 2: how much, in BTC or sats with the fiat value underneath; switching units converts instead of clearing.
@@ -361,66 +470,56 @@ struct SendView: View {
         List {
             Section {
                 HStack {
-                    TextField("0", text: $amount).keyboardType(.decimalPad).font(.title2.weight(.medium)).monospacedDigit()
-                    Picker("Unit", selection: $unit) { Text("BTC").tag("BTC"); Text("sats").tag("sats") }.pickerStyle(.segmented).fixedSize()
+                    TextField("0", text: $model.amount.text).keyboardType(.decimalPad).font(.title2.weight(.medium)).monospacedDigit()
+                    UnitPicker(unit: $model.amount.unit)
                 }
-                if let sats, let usd = mirror.usd(sats) { Text(usd).foregroundStyle(.secondary).frosted(mirror.discreet) }
-                if let sats, sats > 0, !amountValid { overBalance }
+                if let sats = model.amount.sats, let usd = mirror.usd(sats) { Text(usd).foregroundStyle(.secondary).frosted(mirror.discreet) }
+                if let sats = model.amount.sats, sats > 0, !model.amountValid { overBalance }
             } footer: {
-                if inCoinjoin {
-                    Text("Available: \(mirror.btc(confirmed)) in confirmed coins")
-                } else if onlyPrivate {
-                    Text("Private and ready: \(mirror.btc(available)) in \(spendable.count) coins." + (notYetPrivate > 0 ? " Another \(mirror.btc(notYetPrivate)) is still being made private." : ""))
+                if model.inCoinjoin {
+                    Text("Available: \(mirror.btc(model.confirmed)) in confirmed coins")
+                } else if model.onlyPrivate {
+                    Text("Private and ready: \(mirror.btc(model.available)) in \(model.spendable.count) coins." + (model.notYetPrivate > 0 ? " Another \(mirror.btc(model.notYetPrivate)) is still being made private." : ""))
                 } else {
-                    Text("Available: \(mirror.btc(available)) in \(spendable.count) confirmed coins")
+                    Text("Available: \(mirror.btc(model.available)) in \(model.spendable.count) confirmed coins")
                 }
             }
             .wasabiRows()
             Section {
                 Button {
-                    amount = unit == "BTC" ? Bitcoin.btc(available) : String(available) // in the unit on screen; switching it would re-parse
+                    model.amount.set(model.available)
                 } label: {
-                    HStack(spacing: 0) { Text("Send all ("); Amount(sats: available, mirror: mirror); Text(verbatim: ")") }
+                    HStack(spacing: 0) { Text("Send all ("); Amount(sats: model.available, mirror: mirror); Text(verbatim: ")") }
                 }
             } footer: {
-                Text("Send all is a regular transaction: it spends every \(onlyPrivate ? "private" : "confirmed") coin and takes the mining fee out of the amount.")
+                Text("Send all is a regular transaction: it spends every \(model.onlyPrivate ? "private" : "confirmed") coin and takes the mining fee out of the amount.")
             }
             .wasabiRows()
         }
         .dismissableKeyboard()
-        .onChange(of: unit) { old, new in
-            guard let value = old == "BTC" ? Bitcoin.sats(btc: amount) : Int(amount) else { amount = ""; return }
-            amount = new == "BTC" ? Bitcoin.btc(value) : String(value)
-        }
         .flowScreen("Amount") { dismiss() }
         .safeAreaInset(edge: .bottom) {
-            PrimaryAction(title: "Continue", system: "chevron.right", disabled: !amountValid || mirror.busy) { path.append(.fee) }
+            PrimaryAction(title: "Continue", system: "chevron.right", disabled: !model.amountValid || mirror.busy) { path.append(.fee) }
         }
     }
 
     private var overBalance: some View {
-        Label { Text(!inCoinjoin && onlyPrivate ? "More than the private balance" : "More than the confirmed balance") } icon: { Icon(.warning, size: 14) }
+        Label { Text(!model.inCoinjoin && model.onlyPrivate ? "More than the private balance" : "More than the confirmed balance") } icon: { Icon(.warning, size: 14) }
             .font(.caption).foregroundStyle(Wasabi.error)
-    }
-
-    // A fee choice the screen still offers, else about an hour.
-    private func keepFeeTargetUsable() {
-        let usable = feeTargets.contains(feeTarget) || (customFee && feeTarget == "custom") || (feeTarget == "private" && privateAllowed)
-        if !usable, let hour = feeTargets.min(by: { abs(Int($0)! - 6) < abs(Int($1)! - 6) }) { feeTarget = hour }
     }
 
     // Step 3: how to pay. A private payment first, as the default; then regular transactions by rough wait time, because
     // that is what people choose by. Two pickers on one selection, so each section keeps its own header.
     private var feeStep: some View {
         List {
-            if privateAllowed {
+            if model.privateAllowed {
                 Section {
-                    Picker("Private payment", selection: $feeTarget) {
+                    Picker("Private payment", selection: $model.fee) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Private payment")
                             Text("With one of the next privacy rounds, usually within hours").font(.caption).foregroundStyle(.secondary)
                         }
-                        .tag("private")
+                        .tag(SendModel.Fee.inCoinjoin)
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
@@ -430,22 +529,22 @@ struct SendView: View {
                 .wasabiRows()
             }
             Section {
-                Picker("Regular transaction", selection: $feeTarget) {
-                    ForEach(feeTargets, id: \.self) { target in
+                Picker("Regular transaction", selection: $model.fee) {
+                    ForEach(model.feeTargets, id: \.self) { target in
                         HStack {
-                            Text(Self.wait(blocks: Int(target) ?? 0))
+                            Text(Self.wait(blocks: target))
                             Spacer()
-                            Text("\(target) blocks · \(mirror.fees[target]!.formatted(.number.precision(.fractionLength(1)))) sat/vB").foregroundStyle(.secondary)
+                            Text("\(target) blocks · \((mirror.fees[target] ?? 0).formatted(.number.precision(.fractionLength(1)))) sat/vB").foregroundStyle(.secondary)
                         }
-                        .tag(target)
+                        .tag(SendModel.Fee.blocks(target))
                     }
-                    if customFee { Text("Custom rate").tag("custom") }
+                    if customFee { Text("Custom rate").tag(SendModel.Fee.custom) }
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-                if customFee, feeTarget == "custom" { Stepper("\(customRate) sat/vB", value: $customRate, in: 1...500) }
-                if feeTargets.isEmpty { Text("Waiting for Wasabi's fee estimates…").foregroundStyle(.secondary) }
-                if !inCoinjoin, !amountValid { overBalance }
+                if customFee, model.fee == .custom { Stepper("\(model.customRate) sat/vB", value: $model.customRate, in: 1...500) }
+                if model.feeTargets.isEmpty { Text("Waiting for Wasabi's fee estimates…").foregroundStyle(.secondary) }
+                if !model.inCoinjoin, !model.amountValid { overBalance }
             } header: {
                 Text("Regular transaction")
             } footer: {
@@ -456,7 +555,7 @@ struct SendView: View {
                 }
             }
             .wasabiRows()
-            if mirror.info?.isWatchOnly == true, mirror.info?.isHardwareWallet == true, !inCoinjoin {
+            if mirror.info?.isWatchOnly == true, mirror.info?.isHardwareWallet == true, !model.inCoinjoin {
                 // Wasabi signs through the device on the computer ("no Trezor device found" when it is unplugged), and it
                 // signs when the transaction is built: what the next screen shows is what goes out.
                 Label { Text("Your hardware wallet signs this payment. Connect it to your computer and confirm on the device when you continue.") } icon: { Icon(.wallet) }
@@ -465,12 +564,9 @@ struct SendView: View {
         }
         .flowScreen("How to pay") { if !mirror.busy { dismiss() } }
         .safeAreaInset(edge: .bottom) {
-            PrimaryAction(title: inCoinjoin ? "Review payment" : "Review transaction", icon: .send, disabled: !amountValid || mirror.busy || !feeUsable) { prepare() }
+            PrimaryAction(title: model.inCoinjoin ? "Review payment" : "Review transaction", icon: .send, disabled: !model.amountValid || mirror.busy || !model.feeUsable) { model.prepare() }
         }
     }
-
-    // A regular transaction needs a rate: a target Wasabi has an estimate for, or the custom one.
-    private var feeUsable: Bool { inCoinjoin || feeTarget == "custom" || feeTargets.contains(feeTarget) }
 
     // "about 20 min", "about 1 hr", "about 1 day": a block every ten minutes.
     private static func wait(blocks: Int) -> String {
@@ -482,13 +578,13 @@ struct SendView: View {
         ScrollView {
             VStack(spacing: 18) {
                 Icon(.check, size: 56).foregroundStyle(Wasabi.accent).padding(.top, 24)
-                Text(review?.inCoinjoin == true ? "Queued" : "Sent").font(.title2.weight(.semibold))
-                if let review {
+                Text(model.review?.inCoinjoin == true ? "Queued" : "Sent").font(.title2.weight(.semibold))
+                if let review = model.review {
                     Amount(sats: review.sats, mirror: mirror, font: .title.weight(.light))
                     Text(mirror.spaced(review.address)).font(.footnote.monospaced()).multilineTextAlignment(.center).frosted(mirror.discreet)
                 }
-                if let sent {
-                    Tile(review?.inCoinjoin == true ? "PAYMENT ID" : "TRANSACTION ID", alignment: .center) {
+                if let sent = model.sent {
+                    Tile(model.review?.inCoinjoin == true ? "PAYMENT ID" : "TRANSACTION ID", alignment: .center) {
                         Text(mirror.mask(sent)).font(.footnote.monospaced()).textSelection(.enabled).frosted(mirror.discreet)
                         HStack(spacing: 12) {
                             CopyButton(text: sent)
@@ -497,7 +593,7 @@ struct SendView: View {
                         .buttonStyle(.bordered)
                     }
                 }
-                Text(review?.inCoinjoin == true ? "It goes out with one of the next privacy rounds, usually within hours. Until then it is listed on the Privacy screen, where you can still cancel it." : "It shows as pending in Transactions until a block confirms it.")
+                Text(model.review?.inCoinjoin == true ? "It goes out with one of the next privacy rounds, usually within hours. Until then it is listed on the Privacy screen, where you can still cancel it." : "It shows as pending in Transactions until a block confirms it.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .padding()
@@ -506,92 +602,12 @@ struct SendView: View {
         .flowScreen("") { dismiss() }
         .safeAreaInset(edge: .bottom) { PrimaryAction(title: "Done", system: "checkmark") { dismiss() } }
     }
-
-    // A scanned or pasted payment: a link fills amount and label too, a bare address just the address.
-    private func apply(_ payment: Bitcoin.Payment) {
-        address = payment.address
-        if let paid = payment.sats, paid > 0 { unit = "BTC"; amount = Bitcoin.btc(paid) }
-        if let l = payment.label ?? payment.message, label.isEmpty { label = l }
-    }
-
-    // Pasted text that does not parse lands in the field as it is, so the inline message can say what is wrong with it.
-    private func paste(_ text: String) {
-        if let payment = try? Bitcoin.parse(text, network: mirror.network) { apply(payment) } else { address = text.trimmingCharacters(in: .whitespacesAndNewlines) }
-    }
-
-    private func prepare() {
-        guard let sats else { return }
-        let address = address, label = label, inCoinjoin = inCoinjoin, onlyPrivate = onlyPrivate, subtractFee = subtractFee
-        if inCoinjoin {
-            // Wasabi PayInCoinJoin(address, amount, password); the passphrase is re-checked at the call. A queued payment
-            // only goes out while the wallet is in coinjoin and Wasabi does not start one for it, so this does, like the
-            // desktop's Play; stopWhenAllMixed follows the privacy setting and PlebStop is overridden for the payment's sake.
-            review = Review(address: address, sats: sats, fee: nil, inputs: 0, toxic: false, inCoinjoin: true, onlyPrivate: false, password: "") { pw in
-                let id: String
-                do {
-                    id = try await mirror.rpc.call("payincoinjoin", params: [address, sats, pw] as [any Sendable], wallet: mirror.wallet)
-                } catch where RPCError.isTransport(error) {
-                    // Wasabi may have queued it before the link dropped, and a second Confirm would queue it twice.
-                    throw RPCError("The connection dropped before Wasabi answered (\(error.localizedDescription)). The payment may be queued already: look at the Privacy screen before you confirm again.")
-                }
-                sent = id
-                guard mirror.info?.coinjoining != true else { return nil }
-                do {
-                    try await mirror.rpc.call("startcoinjoin", params: [pw, mirror.privacyStop != .private, true] as [any Sendable], wallet: mirror.wallet)
-                    if mirror.privacyStop == .cheap { mirror.stopAfterPayments = true }
-                } catch {
-                    return "The payment is queued, but coinjoin did not start (\(error.localizedDescription)). Start it from the Privacy screen."
-                }
-                return nil
-            }
-            return
-        }
-        let rate = feeTarget == "custom" ? Double(customRate) : mirror.fees[feeTarget] ?? 10
-        // Send all pays its fee out of the amount, so the coins only have to cover the amount itself.
-        let (coins, toxic, need) = subtractFee
-            ? { ($0.coins, $0.toxic, sats) }(Bitcoin.pickCoins(from: mirror.coins, target: mirror.target, need: sats, onlyPrivate: onlyPrivate))
-            : Bitcoin.pickCoins(from: mirror.coins, target: mirror.target, sats: sats, feeRate: rate, onlyPrivate: onlyPrivate)
-        if onlyPrivate, coins.reduce(0, { $0 + $1.amount }) < need {
-            // Said here rather than as Wasabi's "insufficient funds": the private coins cover the amount but not the fee too.
-            mirror.notice = "Your private coins cover the amount but not the mining fee as well. Send a little less, wait until more coins are private (\(mirror.btc(notYetPrivate)) is on its way), or choose Balanced."
-            return
-        }
-        let fee: [String: any Sendable] = feeTarget == "custom" ? ["feeRate": customRate] : ["feeTarget": Int(feeTarget) ?? 6]
-        func params(_ password: String) -> [String: any Sendable] {
-            // sabi.py do_send(): named params; coins as {transactionid, index} (OutPointAsTxoRefJsonConverter is case-insensitive).
-            var p: [String: any Sendable] = [
-                "payments": [["sendto": address, "amount": sats, "label": label, "subtractFee": subtractFee] as [String: any Sendable]],
-                "coins": coins.map { ["transactionid": $0.txid, "index": $0.index] as [String: any Sendable] },
-                "password": password,
-            ]
-            fee.forEach { p[$0] = $1 }
-            return p
-        }
-        Task {
-            // `build` signs the transaction; its hex gives the exact fee, and is what Confirm broadcasts.
-            await mirror.perform("Build transaction") { pw in
-                let hex: String = try await mirror.rpc.call("build", params: params(pw), wallet: mirror.wallet)
-                let parsed = Bitcoin.inspect(hex: hex)
-                let byId = Dictionary(uniqueKeysWithValues: coins.map { ($0.id, $0.amount) })
-                let inputs = parsed?.inputs.compactMap { byId[$0] }
-                let fee = inputs.flatMap { $0.count == parsed?.inputs.count ? $0.reduce(0, +) - parsed!.outputs : nil }
-                review = Review(address: address, sats: sats, fee: fee, inputs: parsed?.inputs.count ?? coins.count, toxic: toxic, inCoinjoin: false, onlyPrivate: onlyPrivate, subtractFee: subtractFee, password: pw) { _ in
-                    // The transaction on the Review screen itself, already signed. Wasabi's `send` would build a new one,
-                    // whose fee can differ when the estimates moved; sending this one twice is still one payment.
-                    let result: SendResult = try await mirror.rpc.call("broadcast", params: [hex])
-                    sent = result.txid
-                    return nil
-                }
-                return nil
-            }
-        }
-    }
 }
 
 // Step 4: the compact summary the guide asks for, anything to notice (toxic merge) highlighted, Face ID as the final consent.
 struct ReviewView: View {
     let mirror: Mirror
-    let review: SendView.Review
+    let review: Review
     @State private var authError: String?
     @State private var confirming = false // from the tap on: Face ID takes a moment, and mirror.busy only starts after it
 
@@ -606,7 +622,7 @@ struct ReviewView: View {
                 } else {
                     LabeledContent("Mining fee") { if let fee = review.fee { Amount(sats: fee, mirror: mirror) } else { Text("Unknown") } }
                     // Send all, also when a typed or scanned amount happens to be the whole balance: the receiver gets less.
-                    if review.subtractFee, let fee = review.fee { LabeledContent("Receiver gets") { Amount(sats: review.sats - fee, mirror: mirror) } }
+                    if review.sendAll, let fee = review.fee { LabeledContent("Receiver gets") { Amount(sats: review.sats - fee, mirror: mirror) } }
                     LabeledContent("Coins spent", value: review.onlyPrivate ? "\(review.inputs), all private" : "\(review.inputs)")
                 }
             }
@@ -634,7 +650,7 @@ struct ReviewView: View {
                 authError = error.localizedDescription
                 return
             }
-            await mirror.perform(review.inCoinjoin ? "Private payment" : "Send", password: review.password, review.send)
+            await mirror.perform(review.inCoinjoin ? "Private payment" : "Send", review.send)
         }
     }
 }

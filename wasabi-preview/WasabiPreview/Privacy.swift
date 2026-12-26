@@ -23,8 +23,8 @@ struct ExcludeButton: View {
 
     var body: some View {
         Button(coin.excluded ? (short ? "Include" : "Include in coinjoin") : (short ? "Exclude" : "Exclude from coinjoin"), systemImage: coin.excluded ? "arrow.triangle.2.circlepath" : "nosign") {
-            let exclude = !coin.excluded
-            Task { await mirror.perform("Exclude coin") { _ in try await mirror.rpc.call("excludefromcoinjoin", params: [coin.txid, coin.index, exclude] as [any Sendable], wallet: mirror.wallet); return nil } }
+            let (exclude, wallet) = (!coin.excluded, mirror.wallet)
+            Task { await mirror.perform("Exclude coin") { _ in try await mirror.rpc.call("excludefromcoinjoin", params: [coin.txid, coin.index, exclude] as [any Sendable], wallet: wallet); return nil } }
         }
         .tint(coin.excluded ? Wasabi.accent : Wasabi.orangeCoin)
     }
@@ -81,8 +81,8 @@ struct PrivacyView: View {
                             ForEach(mirror.wallets.filter { $0 != mirror.wallet }, id: \.self) { Text($0).tag($0) }
                         }
                         Button("Sweep via coinjoin") {
-                            let target = sweepTo
-                            Task { await mirror.perform("Sweep") { pw in try await mirror.rpc.call("startcoinjoinsweep", params: [pw, target], wallet: mirror.wallet); return nil } }
+                            let (target, wallet) = (sweepTo, mirror.wallet)
+                            Task { await mirror.perform("Sweep") { pw in try await mirror.rpc.call("startcoinjoinsweep", params: [pw, target], wallet: wallet); return nil } }
                         }
                         .disabled(sweepTo.isEmpty)
                     } footer: {
@@ -104,7 +104,8 @@ struct PrivacyView: View {
                             }
                             .swipeActions {
                                 Button("Cancel", role: .destructive) {
-                                    Task { await mirror.perform("Cancel payment") { _ in try await mirror.rpc.call("cancelpaymentincoinjoin", params: [payment.id], wallet: mirror.wallet); return nil } }
+                                    let wallet = mirror.wallet
+                                    Task { await mirror.perform("Cancel payment") { _ in try await mirror.rpc.call("cancelpaymentincoinjoin", params: [payment.id], wallet: wallet); return nil } }
                                 }
                             }
                         }
@@ -117,11 +118,7 @@ struct PrivacyView: View {
                 }
             }
         }
-        .readableWidth()
-        .scrollContentBackground(.hidden)
-        .background { Backdrop() }
-        .navigationTitle("Privacy")
-        .navigationBarTitleDisplayMode(.inline)
+        .detailScreen("Privacy")
         .task(id: [mirror.session, mirror.walletLoaded ? 1 : 0]) {
             canSetTarget = false
             let able = await mirror.canSetTarget()
@@ -164,7 +161,8 @@ struct PrivacyView: View {
 
             if coinjoining {
                 Button(role: .destructive) {
-                    Task { await mirror.perform("Stop coinjoin") { _ in mirror.stopAfterPayments = false; try await mirror.rpc.call("stopcoinjoin", wallet: mirror.wallet); return nil } }
+                    guard let wallet = mirror.wallet else { return }
+                    Task { await mirror.perform("Stop coinjoin") { _ in mirror.setStopAfterPayments(false, wallet); try await mirror.rpc.call("stopcoinjoin", wallet: wallet); return nil } }
                 } label: {
                     Label { Text("Stop coinjoin") } icon: { Icon(.stop, size: 22) }.labelStyle(.iconOnly).frame(width: 44, height: 44)
                 }
@@ -203,10 +201,11 @@ struct PrivacyView: View {
     // Wasabi's startcoinjoin [password, stopWhenAllMixed, overridePlebStop]. An explicit tap overrides the stop threshold, as
     // the desktop's second click on "click to continue" does; the automatic start in Mirror.autoCoinjoin never does.
     private func start(stopWhenAllPrivate: Bool) {
+        guard let wallet = mirror.wallet else { return }
         Task {
             await mirror.perform("Start coinjoin") { pw in
-                mirror.stopAfterPayments = false // started by hand: runs as asked, not just for a payment
-                try await mirror.rpc.call("startcoinjoin", params: [pw, stopWhenAllPrivate, true] as [any Sendable], wallet: mirror.wallet)
+                mirror.setStopAfterPayments(false, wallet) // started by hand: runs as asked, not just for a payment
+                try await mirror.rpc.call("startcoinjoin", params: [pw, stopWhenAllPrivate, true] as [any Sendable], wallet: wallet)
                 return nil
             }
         }
@@ -229,17 +228,10 @@ struct CoinView: View {
         let origin = mirror.history.first { $0.tx == coin.txid }
         List {
             Section {
-                VStack(spacing: 6) {
-                    Icon(tier.icon, size: 30).foregroundStyle(tier.color)
-                    Amount(sats: coin.amount, mirror: mirror, font: .title.weight(.light))
-                    if let usd = mirror.usd(coin.amount) { Text(usd).foregroundStyle(.secondary).frosted(mirror.discreet) }
+                HeroTile(mirror: mirror, sats: coin.amount) { Icon(tier.icon, size: 30).foregroundStyle(tier.color) } note: {
                     Text("\(tier.name.capitalized) · anonymity score \(score), target \(mirror.target)").font(.subheadline).foregroundStyle(tier.color)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .tileSurface()
             }
-            .glassRow()
             Section {
                 AnonymitySetGrid(score: live.anonymityScore, own: own.count)
             } header: {
@@ -297,11 +289,7 @@ struct CoinView: View {
             }
             .wasabiRows()
         }
-        .readableWidth()
-        .scrollContentBackground(.hidden)
-        .background { Backdrop() }
-        .navigationTitle("Coin")
-        .navigationBarTitleDisplayMode(.inline)
+        .detailScreen("Coin")
         .task { await mirror.loadAllCoins(coin: coin.id) }
     }
 }
@@ -341,19 +329,5 @@ struct AnonymitySetGrid: View {
             Circle().fill(color).overlay { if outlined { Circle().strokeBorder(.primary, lineWidth: 1.5) } }.frame(width: 10, height: 10)
             Text(text)
         }
-    }
-}
-
-extension Mirror {
-    // listcoins: every coin the wallet ever had, with what spent it. Read-only; the coin screen and a transaction's
-    // "Spent from" need it. Fetched again when a transaction it should know the inputs of is newer than the cache.
-    func loadAllCoins(spentBy tx: String? = nil, coin: String? = nil) async {
-        let stale = allCoins.isEmpty || tx.map { tx in !allCoins.contains { $0.spentBy == tx } } == true
-            || coin.map { id in !allCoins.contains { $0.id == id } } == true
-        guard let wallet, stale, !demo else { return }
-        let session = session
-        // A failed fetch keeps the list there is: it is older, not wrong.
-        guard let all: [Coin] = try? await rpc.call("listcoins", wallet: wallet) else { return }
-        if self.wallet == wallet, session == self.session { allCoins = all }
     }
 }

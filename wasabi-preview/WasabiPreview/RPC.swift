@@ -107,15 +107,15 @@ struct WasabiRPC {
     let server: Server
 
     // The same RPC credentials can also stop Wasabi, dump keys or run scripts, so this app refuses anything not on this list.
-    // listcoins: read-only, every coin incl. spent ones with spentBy (public keys and addresses only, like listunspentcoins).
-    static let allowed: Set<String> = [
-        "getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin",
-        "listkeys", "loadwallet", "getnewaddress", "build", "broadcast", "payincoinjoin", "cancelpaymentincoinjoin",
+    // Reads get a short timeout and may be sent again. listcoins: every coin incl. spent ones with spentBy. listkeys: addresses,
+    // labels and key paths, for Receive's suggestions and unpaid addresses. Both give public keys only.
+    private static let reads: Set<String> = [
+        "getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin", "listkeys",
+    ]
+    private static let writes: Set<String> = [
+        "loadwallet", "getnewaddress", "build", "broadcast", "payincoinjoin", "cancelpaymentincoinjoin",
         "startcoinjoin", "startcoinjoinsweep", "stopcoinjoin", "excludefromcoinjoin", "setanonscoretarget",
     ]
-
-    // listkeys: read-only, addresses, labels and key paths (public keys only), for Receive's suggestions and unpaid addresses.
-    private static let reads: Set<String> = ["getstatus", "listwallets", "getwalletinfo", "listunspentcoins", "listcoins", "gethistory", "getfeerates", "listpaymentsincoinjoin", "listkeys"]
 
     // params: positional array or named dictionary, as the Wasabi method expects (sabi.py uses both).
     func call<T: Decodable & Sendable>(_ method: String, params: any Sendable = [String](), wallet: String? = nil, as _: T.Type = T.self) async throws -> T {
@@ -130,8 +130,8 @@ struct WasabiRPC {
     }
 
     private func post<E: Envelopeish>(_ method: String, params: any Sendable, wallet: String?, as _: E.Type) async throws -> E {
-        guard Self.allowed.contains(method) else { throw RPCError("\(method) is not allowed from this app") }
-        guard server != Mirror.demoServer else { throw RPCError("The demo wallet sends nothing anywhere") }
+        guard Self.reads.contains(method) || Self.writes.contains(method) else { throw RPCError("\(method) is not allowed from this app") }
+        guard server != DemoWallet.server else { throw RPCError("The demo wallet sends nothing anywhere") }
         guard !server.isBlank else { throw RPCError("No computer set up yet. Open the connection in the menu to add yours.") }
         guard server.isAllowed else { throw RPCError("Only Tailscale addresses (100.64.0.0/10 or *.ts.net) or a Tor onion are allowed: the RPC login can move funds and plain HTTP is only safe inside WireGuard or Tor") }
         let body = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": "1", "method": method, "params": params])
@@ -229,7 +229,11 @@ struct HistoryItem: Decodable, Identifiable, Hashable {
     let tx: String
     let islikelycoinjoin: Bool
     var id: String { tx }
+    private enum CodingKeys: CodingKey { case datetime, height, amount, label, tx, islikelycoinjoin }
+}
 
+// In an extension so the memberwise init survives.
+extension HistoryItem {
     // Wasabi 2.8 sends epoch seconds, older builds an ISO string.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -244,7 +248,6 @@ struct HistoryItem: Decodable, Identifiable, Hashable {
         tx = try c.decode(String.self, forKey: .tx)
         islikelycoinjoin = try c.decode(Bool.self, forKey: .islikelycoinjoin)
     }
-    private enum CodingKeys: CodingKey { case datetime, height, amount, label, tx, islikelycoinjoin }
 }
 
 struct NewAddress: Decodable { let address: String }
@@ -285,6 +288,13 @@ enum Labels {
     // Wasabi keeps a label as a comma-separated set ("Alice, concert tickets").
     static func split(_ label: String) -> [String] {
         label.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    // One chip per label, whatever its capitals; the first spelling wins.
+    static func merged(_ chips: [String], _ more: [String]) -> [String] {
+        more.reduce(into: chips) { kept, label in
+            if !kept.contains(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) { kept.append(label) }
+        }
     }
 
     // Desktop's GetLabelsWithRanking for Receive: each receive label scores 100 plus a recency bonus (100 for the newest
@@ -330,7 +340,7 @@ struct CoinjoinPayment: Decodable, Identifiable {
 }
 
 // getfeerates: block target -> sat/vB, e.g. {"2": 1.064, "6": 0.5}.
-typealias FeeRates = [String: Double]
+typealias FeeRates = [Int: Double]
 
 enum Keychain {
     private static var query: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "server"] }

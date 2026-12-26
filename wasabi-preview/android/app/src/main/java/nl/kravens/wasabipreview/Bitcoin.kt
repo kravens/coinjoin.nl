@@ -287,15 +287,15 @@ object Bitcoin {
 
     // At most three fee choices, the ones people pick by: fastest, about an hour and about a day. Wasabi's own list can run
     // to a dozen targets, or collapse to one when fees are flat; targets with the same rate as a faster one are dropped.
-    fun feeChoices(fees: Map<String, Double>): List<String> {
-        val targets = fees.keys.mapNotNull { it.toIntOrNull() }.sorted()
+    fun feeChoices(fees: Map<Int, Double>): List<Int> {
+        val targets = fees.keys.sorted()
         val fastest = targets.firstOrNull() ?: return emptyList()
         fun near(want: Int) = targets.minBy { Math.abs(it - want) }
         val choices = mutableListOf<Int>()
         for (target in setOf(fastest, near(6), near(144)).sorted()) {
-            if (choices.isEmpty() || fees[choices.last().toString()] != fees[target.toString()]) choices.add(target)
+            if (choices.isEmpty() || fees[choices.last()] != fees[target]) choices.add(target)
         }
-        return choices.map { it.toString() }
+        return choices
     }
 
     data class Pick(val coins: List<Coin>, val toxic: Boolean)
@@ -346,4 +346,21 @@ object Bitcoin {
         val pixels = IntArray(matrix.width * matrix.height) { if (matrix.get(it % matrix.width, it / matrix.width)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
         return Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
     }
+}
+
+enum class AmountUnit(val label: String) {
+    BTC("BTC"), SATS("sats");
+
+    fun parse(text: String): Long? = if (this == BTC) Bitcoin.sats(text) else text.toLongOrNull()
+    fun text(sats: Long) = if (this == BTC) Bitcoin.btc(sats) else sats.toString()
+}
+
+// An amount as it is typed, in BTC or sats. Changing the unit converts; keeping the digits would turn 1 BTC into 1 sat.
+data class TypedAmount(val text: String = "", val unit: AmountUnit = AmountUnit.BTC) {
+    val sats get() = unit.parse(text)
+    // Typed but not an amount ("1.2.3", nine decimals).
+    val invalid get() = text.isNotBlank() && (sats ?: 0) <= 0
+
+    fun converted(to: AmountUnit) = if (to == unit) this else TypedAmount(sats?.let(to::text) ?: "", to)
+    fun of(sats: Long) = copy(text = unit.text(sats)) // in the unit on screen
 }

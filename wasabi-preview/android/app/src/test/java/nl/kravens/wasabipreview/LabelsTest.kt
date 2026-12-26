@@ -23,8 +23,10 @@ class LabelsTest {
 
     @Test fun splitTrimsAndDropsEmpty() = assertEquals(listOf("Alice", "rent"), Labels.split(" Alice ,, rent "))
 
+    @Test fun mergedKeepsOneChipPerLabel() = assertEquals(listOf("Alice", "Bob"), Labels.merged(listOf("Alice"), listOf("alice", "Bob", "bob")))
+
     @Test fun taprootFromAddress() {
-        assertTrue(Bitcoin.isTaproot(Mirror.DEMO_TAPROOT))
-        assertFalse(Bitcoin.isTaproot(Mirror.DEMO_ADDRESS))
+        assertTrue(Bitcoin.isTaproot(DemoWallet.TAPROOT))
+        assertFalse(Bitcoin.isTaproot(DemoWallet.ADDRESS))
     }
 }
