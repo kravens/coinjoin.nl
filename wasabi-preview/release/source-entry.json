@@ -17,6 +17,15 @@
   ],
   "versions": [
     {
+      "version": "1.4.3",
+      "buildVersion": "8",
+      "date": "2026-12-27",
+      "localizedDescription": "Sweep, cancel payment, exclude coin and new address always use the wallet you started them on, also when you switch wallet before the passphrase question. The decoy wallet no longer shows a loading spinner from the real wallet, and a slow action no longer blocks the app after you switch computer. The wallet passphrase is no longer kept while you review a payment.",
+      "downloadURL": "https://github.com/kravens/coinjoin.nl/releases/download/wasabi-preview-mobile-1.4.3/WasabiPreviewMobile-1.4.3.ipa",
+      "size": 4975019,
+      "minOSVersion": "26.0"
+    },
+    {
       "version": "1.4.2",
       "buildVersion": "7",
       "date": "2026-12-22",
